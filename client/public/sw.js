@@ -1,4 +1,4 @@
-const CACHE = 'shiftcare-shell-v12-20261229-settings';
+const CACHE = 'shiftcare-shell-v12-ipad-settings-r2';
 const CORE = ['/', '/index.html', '/manifest.webmanifest', '/logo-binhmy.jpg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -19,8 +19,10 @@ self.addEventListener('fetch', event => {
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req).then(res => {
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put('/index.html', copy));
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put('/index.html', copy));
+        }
         return res;
       }).catch(() => caches.match('/index.html'))
     );

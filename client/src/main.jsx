@@ -24,6 +24,7 @@ import System from './pages/System';
 import TechnicalReports from './pages/TechnicalReports';
 import Forbidden from './pages/Forbidden';
 import './styles/app.css';
+import './styles/care-record-view.css';
 
 function ShiftLanding(){
   const {user}=useAuth();

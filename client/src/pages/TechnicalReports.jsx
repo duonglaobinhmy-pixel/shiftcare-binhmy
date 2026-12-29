@@ -4,7 +4,7 @@ import '../styles/settings.css';
 const labels={AI_CHAT:'Hỏi trợ lý',AI_REPORT:'Báo cáo AI',AI_TRANSCRIPT_CLEAN:'Chỉnh câu từ',AI_AUDIO_TRANSCRIBE:'Chép lời'};
 export default function TechnicalReports(){
   const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
-  async function load(){setBusy(true);setError('');try{setData((await api.technicalReport()).data)}catch(e){setError(e.message)}finally{setBusy(false)}}
+  async function load(){setBusy(true);setError('');try{setData((await api.technicalReport()).data)}catch(e){setError(e.status===404?'API Settings chưa có trên backend đang chạy. Vui lòng triển khai đúng phiên bản và khởi động lại dịch vụ ShiftCare.':e.message)}finally{setBusy(false)}}
   useEffect(()=>{load()},[]);
   const count=(data?.ai||[]).reduce((n,x)=>n+Number(x.count),0),totals=(data?.integration||[]).reduce((n,x)=>n+Number(x.total),0),failed=(data?.integration||[]).reduce((n,x)=>n+Number(x.failed),0);
   return <section className="sc-settings"><header className="page-head"><div><h1>📊 Báo cáo kỹ thuật</h1><p>Hoạt động AI và đồng bộ trong 30 ngày gần nhất</p></div><button disabled={busy} onClick={load}>↻ Tải lại</button></header>{error&&<div className="error">{error}</div>}

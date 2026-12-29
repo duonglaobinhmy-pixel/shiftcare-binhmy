@@ -11,6 +11,9 @@ import { fileURLToPath } from 'url';
 console.log('[BOOT 1] app.js loaded');
 
 const app = express();
+const RELEASE = 'shiftcare-v12-ipad-settings-r2';
+let bootState = 'STARTING';
+let settingsMounted = false;
 
 const PORT = Number(process.env.PORT || 8788);
 const HOST = process.env.HOST || (process.env.NODE_ENV==='production'?'127.0.0.1':'0.0.0.0');
@@ -46,15 +49,25 @@ console.log('[BOOT 2] middleware ready');
  * HEALTH - LUÔN HOẠT ĐỘNG
  * ========================================================= */
 
-app.get('/api/health', (_req, res) => {
-  res.status(200).json({
-    ok: true,
+// Readiness reflects the actual mounted application, not just an open TCP port.
+function readiness(_req, res) {
+  const ready = bootState === 'UP';
+  res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({
+    ok: ready,
     service: 'shiftcare-bcare-middleware',
-    status: 'UP',
+    status: bootState,
+    release: RELEASE,
+    features: { settings: ready && settingsMounted },
     port: PORT,
     environment: process.env.NODE_ENV || 'development',
     time: new Date().toISOString()
   });
+}
+app.get('/api/health', readiness);
+app.get('/api/health/ready', readiness);
+app.use('/api', (_req, res, next) => {
+  if (bootState === 'UP') return next();
+  return res.status(503).json({ success: false, code: 'APP_NOT_READY', message: 'Máy chủ chưa sẵn sàng. Vui lòng thử lại.' });
 });
 
 /* =========================================================
@@ -120,7 +133,9 @@ async function loadApplicationModules() {
 
     app.use('/api/ai', aiRoutes);
     const {default: settingsRoutes}=await import('./routes/settings.routes.js');
-    app.use('/api/settings',settingsRoutes);
+    app.use('/api/settings', settingsRoutes);
+    settingsMounted = true;
+    console.log('[IMPORT SETTINGS] settings.routes.js OK');
 
 
     console.log('[IMPORT 5] medication.routes.js...');
@@ -295,7 +310,10 @@ async function loadApplicationModules() {
 
       app.use(
         express.static(dist, {
-          maxAge: '1h'
+          maxAge: '1h',
+          setHeaders(res, file) {
+            if (['index.html','sw.js'].includes(path.basename(file))) res.set('Cache-Control', 'no-cache');
+          }
         })
       );
 
@@ -304,6 +322,7 @@ async function loadApplicationModules() {
           return next();
         }
 
+        res.set('Cache-Control', 'no-cache');
         return res.sendFile(
           path.join(dist, 'index.html')
         );
@@ -313,11 +332,13 @@ async function loadApplicationModules() {
 
     console.log('');
     console.log('========================================');
-    console.log(' ALL APPLICATION MODULES READY');
+    bootState = 'UP';
+    console.log(' ALL APPLICATION MODULES READY', RELEASE);
     console.log('========================================');
     console.log('');
 
   } catch (error) {
+    bootState = 'FAILED';
     console.error('');
     console.error('========================================');
     console.error(' MODULE LOAD FAILED');

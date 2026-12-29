@@ -11,7 +11,7 @@ const sections=[
 ];
 export default function System(){
   const [tab,setTab]=useState('bcare'),[data,setData]=useState(null),[draft,setDraft]=useState({}),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[result,setResult]=useState(null);
-  async function reload(){setBusy(true);setError('');try{setData((await api.settings()).data);setDraft({});setMessage('')}catch(e){setError(e.message)}finally{setBusy(false)}}
+  async function reload(){setBusy(true);setError('');try{setData((await api.settings()).data);setDraft({});setMessage('')}catch(e){setError(e.status===404?'API Settings chưa có trên backend đang chạy. Vui lòng triển khai đúng phiên bản và khởi động lại dịch vụ ShiftCare.':e.message)}finally{setBusy(false)}}
   useEffect(()=>{reload()},[]);
   const section=sections.find(x=>x.id===tab);
   async function save(e){e.preventDefault();if(busy)return;setBusy(true);setError('');setMessage('');try{const values=Object.fromEntries(section.fields.filter(([key])=>Object.hasOwn(draft,key)).map(([key])=>[key,draft[key]]));setData((await api.saveSettings(values)).data);setDraft(current=>Object.fromEntries(Object.entries(current).filter(([key])=>!Object.hasOwn(values,key))));setMessage('Đã lưu cấu hình.')}catch(e){setError(e.message)}finally{setBusy(false)}}

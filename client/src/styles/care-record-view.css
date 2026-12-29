@@ -1,0 +1,52 @@
+/* Shared read-only presentation; business permissions stay in page controllers. */
+.sc-care-list{display:grid;gap:12px;min-width:0}
+.sc-record-card{--record-accent:#527d71;--record-light:#edf4f0;border:1px solid #dce8e3;border-left:5px solid var(--record-accent);border-radius:16px;background:#fff;min-width:0;box-shadow:0 2px 6px #153e3010;overflow:hidden}
+.sc-tone-red{--record-accent:#a73538;--record-light:#fff0ef}
+.sc-tone-amber{--record-accent:#956012;--record-light:#fff4de}
+.sc-tone-done{--record-accent:#26775b;--record-light:#e5f4ec}
+.sc-tone-neutral{--record-accent:#527d71;--record-light:#edf4f0}
+button.sc-record-hit{display:flex;align-items:flex-start;gap:13px;text-align:left;padding:17px;width:100%;min-height:100px;margin:0;background:#fff;color:#1c332c;border:0;border-radius:0;box-shadow:none;font:inherit;white-space:normal;touch-action:manipulation}
+button.sc-record-hit:hover,button.sc-record-hit:focus-visible{background:#f6faf8;color:#153a2f;outline:2px solid #256c58;outline-offset:-2px}
+.sc-record-icon{flex:none;display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:#edf5ef;font-size:23px}
+.sc-record-copy{min-width:0;flex:1;display:grid;gap:5px}
+.sc-record-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sc-record-top strong{font-size:17px;line-height:1.4}
+.sc-record-status{display:inline-flex;align-items:center;background:var(--record-light);color:var(--record-accent);border-radius:7px;padding:4px 9px;font-size:12px;font-weight:700;line-height:1.4;white-space:normal;width:fit-content}
+.sc-record-meta,.sc-record-foot{font-size:13px;color:#557067;line-height:1.45}
+.sc-record-foot:empty{display:none}
+.sc-record-summary{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5;font-size:15px;overflow-wrap:anywhere}
+.sc-record-arrow{font-size:25px;line-height:1.5;color:#477668;align-self:center}
+dialog.sc-record-drawer{box-sizing:border-box;position:fixed;inset:0 0 0 auto;margin:0;width:min(580px,52vw);max-width:none;height:100%;height:100dvh;max-height:none;padding:0;border:0;border-left:1px solid #d9e8e0;border-radius:22px 0 0 22px;color:#213a32;background:#fff;box-shadow:-14px 0 48px #173e302e;overflow:hidden}
+dialog.sc-record-drawer[open]{display:flex;flex-direction:column}
+dialog.sc-record-drawer::backdrop{background:rgba(19,44,36,.47)}
+.sc-record-drawer-head{display:flex;align-items:center;gap:12px;padding:20px 22px;border-bottom:1px solid #e2ebe6;flex:none}
+.sc-record-drawer-head>div{flex:1;min-width:0}
+.sc-record-drawer-head h2{font-size:21px;line-height:1.3;margin:3px 0 0}
+button.sc-record-close{background:#eaf2ee;color:#31574c;border:0;border-radius:50%;font-size:25px;line-height:1;width:48px;height:48px;padding:0;flex:none;box-shadow:none}
+.sc-record-drawer-body{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:22px;flex:1;min-height:0;display:flex;flex-direction:column;gap:17px}
+.sc-record-person{background:#eaf3ee;border-radius:14px;padding:16px;display:grid;gap:7px;color:#31554a}
+.sc-record-person strong{font-size:20px;color:#183a30}
+.sc-record-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;margin:0}
+.sc-record-detail-grid dt{font-size:12px;color:#60766e;margin-bottom:4px}
+.sc-record-detail-grid dd{margin:0;font-weight:600;overflow-wrap:anywhere;line-height:1.5;font-size:14px}
+.sc-record-note{background:#f7faf8;border:1px solid #e3ece7;border-radius:13px;padding:15px}
+.sc-record-note h3{font-size:15px;margin:0 0 8px;color:#245849}
+.sc-record-note p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.sc-record-note small{color:#60766e}
+.sc-record-vitals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.sc-record-vitals>div{display:grid;gap:5px;padding:10px;background:white;border-radius:8px}
+.sc-record-vitals strong{font-size:17px}
+.sc-record-vitals strong span{font-size:11px;font-weight:500}
+.sc-record-images{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.sc-record-images img{width:100%;height:auto;object-fit:contain;border-radius:8px}
+.sc-record-drawer-actions{flex:none;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:14px 20px max(14px,env(safe-area-inset-bottom));border-top:1px solid #e1ebe5;background:#fff}
+.sc-record-drawer-actions button,.sc-record-drawer-actions a{min-height:46px;display:inline-flex;align-items:center;justify-content:center;white-space:normal;margin:0}
+@media(max-width:900px){dialog.sc-record-drawer{width:calc(100% - 28px);max-width:740px;inset:0;margin:auto;height:calc(100% - 28px);height:calc(100dvh - 28px);border-radius:20px;border:1px solid #d9e8e0}}
+@media(max-width:560px){dialog.sc-record-drawer{width:100%;height:100%;height:100dvh;border-radius:0;border:0}.sc-record-drawer-head,.sc-record-drawer-body{padding:15px}.sc-record-drawer-actions{padding-inline:15px}.sc-record-drawer-actions>*{flex:1}.sc-record-hit{gap:10px!important;padding:12px!important}.sc-record-icon{width:40px;height:40px;font-size:20px}.sc-record-top strong{font-size:16px}}
+/* Keep the navigation usable on shorter tablet screens. */
+.app-shell{max-width:100%;min-width:0}
+.app-sidebar .sidebar-nav{min-height:0;overflow-x:hidden;overflow-y:auto;flex:1}
+.app-sidebar .sidebar-nav a{flex:none;min-height:46px}
+@media print{button.sc-record-hit{display:flex!important}.sc-record-summary{display:block;overflow:visible}.sc-record-card{break-inside:avoid}.sc-record-arrow,.sc-record-drawer{display:none!important}.shift-observation-scroll,.shift-carry-scroll{max-height:none;overflow:visible}}
+.sc-record-view-toggle{display:flex;justify-content:flex-end;margin:0 0 12px}
+.sc-record-view-toggle button{min-height:44px}
