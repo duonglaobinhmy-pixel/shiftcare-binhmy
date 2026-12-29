@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import AIAvatar,{useAssistantAvatar,AI_PROFILE_UPDATED} from './AIAvatar';
 import { api } from '../services/api';
 
 const QUICK=[
@@ -43,8 +44,19 @@ export default function AIChat(){
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState(null);
 
+  const avatar=useAssistantAvatar(status?.profile?.avatarImage);
   useEffect(()=>{
-    api.aiStatus().then(r=>{const next=r?.data||null;setStatus(next);if(next?.profile?.greeting)setRows(current=>current.length===1?[{role:'assistant',content:next.profile.greeting}]:current)}).catch(()=>setStatus(null));
+    let active=true,request=0;
+    function refresh(){
+      const sequence=++request;
+      api.aiStatus().then(r=>{
+        if(!active||sequence!==request)return;
+        const next=r?.data||null;setStatus(next);
+        if(next?.profile?.greeting)setRows(current=>current.length===1?[{role:'assistant',content:next.profile.greeting}]:current);
+      }).catch(()=>{if(active&&sequence===request)setStatus(null)});
+    }
+    refresh();window.addEventListener(AI_PROFILE_UPDATED,refresh);
+    return()=>{active=false;window.removeEventListener(AI_PROFILE_UPDATED,refresh)};
   },[open]);
 
   function addAssistant(data){
@@ -90,17 +102,18 @@ export default function AIChat(){
 
   if(status?.profile?.enabled===false)return null;
   return <>
-    <button className="ai-fab" onClick={()=>setOpen(value=>!value)}>{status?.profile?.avatar||'✨'} AI</button>
-    {open&&<div className="ai-panel">
+    <button type="button" className="ai-fab sc-ai-launcher" aria-label={open?'Đóng trợ lý AI':'Mở trợ lý AI'} aria-expanded={open} onClick={()=>setOpen(value=>!value)}><AIAvatar image={avatar.image} emoji={status?.profile?.avatar}/><span className="sc-ai-tag">AI</span></button>
+    {open&&<div className="ai-panel sc-ai-panel">
       <div className="ai-head">
-        <div>
+        <div className="sc-ai-heading">
+          <AIAvatar image={avatar.image} emoji={status?.profile?.avatar}/><div className="sc-ai-heading-text">
           <b>{status?.profile?.name||'Trợ lý ShiftCare'}</b>
           <small>Chỉ đọc • theo quyền tài khoản</small>
           <small>Phạm vi: {scopeLabel(scope)}</small>
           <small>{aiLabel}</small>
           {status?.geminiWarning&&<small>{status.geminiWarning}</small>}
-        </div>
-        <button className="secondary" onClick={()=>setOpen(false)}>×</button>
+        </div></div>
+        <button type="button" aria-label="Đóng trợ lý AI" className="secondary" onClick={()=>setOpen(false)}>×</button>
       </div>
 
       <div className="ai-quick">

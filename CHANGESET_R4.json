@@ -1,0 +1,32 @@
+{
+  "release": "shiftcare-v12-ipad-settings-r4",
+  "base": "ShiftCare V12 R3",
+  "changed_or_new": [
+    "CHANGESET_R4.json",
+    "HANDOVER_R4_PATCH.md",
+    "client/public/sw.js",
+    "client/scripts/test-r3-render.mjs",
+    "client/src/components/AIAvatar.jsx",
+    "client/src/components/AIAvatarEditor.jsx",
+    "client/src/components/AIChat.jsx",
+    "client/src/components/ResidentRecordIndicators.jsx",
+    "client/src/pages/ShiftDetail.jsx",
+    "client/src/pages/System.jsx",
+    "client/src/services/api.js",
+    "client/src/styles/assistant-avatar.css",
+    "client/src/styles/resident-record-indicators.css",
+    "client/src/utils/assistant-avatar.js",
+    "client/src/utils/resident-record-summary.js",
+    "client/src/utils/settings-form.js",
+    "deploy/deploy-v12.sh",
+    "server/src/app.js",
+    "server/src/routes/ai.routes.js",
+    "server/src/routes/settings.routes.js",
+    "server/src/services/settings.service.js",
+    "server/src/utils/assistant-avatar.js",
+    "server/test/app-readiness.test.js",
+    "server/test/assistant-avatar.test.js",
+    "server/test/fixtures/assistant-avatar.jpg",
+    "server/test/resident-record-summary.test.js"
+  ]
+}

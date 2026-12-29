@@ -1,0 +1,22 @@
+.sc-ai-avatar{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:60px;height:60px;overflow:hidden;border-radius:50%;background:#e0f2ea;color:#17634d;border:2px solid #fff;box-shadow:0 2px 8px #173e3020;font-size:30px;line-height:1}
+.sc-ai-avatar img{width:100%;height:100%;display:block;object-fit:cover}
+.sc-ai-avatar-editor{display:flex;align-items:center;gap:28px;padding:24px;margin:16px 0 22px;border:1px solid #c9e1d7;background:#f3faf6;border-radius:18px}
+.sc-ai-avatar-preview{width:176px;height:176px;font-size:80px;border-width:4px}
+.sc-avatar-editor-controls{flex:1;min-width:0;display:grid;gap:10px}
+.sc-avatar-editor-controls h3,.sc-avatar-editor-controls p{margin:0}
+.sc-avatar-editor-controls p,.sc-avatar-editor-controls small{color:#536c62}
+.sc-avatar-editor-controls input[type=file]{max-width:100%;font-size:15px;background:#fff}
+.sc-avatar-file-label{font-size:13px}
+.sc-avatar-editor-actions{display:flex;flex-wrap:wrap;gap:8px}
+.sc-avatar-editor-actions button{min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.sc-avatar-notice{color:#166448!important}
+.ai-fab.sc-ai-launcher{width:78px;height:78px;position:fixed;display:flex;align-items:center;justify-content:center;padding:5px;border-radius:50%;background:#14664c;box-shadow:0 5px 19px #153c3450}
+.sc-ai-launcher .sc-ai-avatar{width:66px;height:66px;font-size:33px}
+.sc-ai-launcher .sc-ai-tag{position:absolute;bottom:0;right:-2px;border-radius:10px;padding:3px 7px;color:white;background:#16463c;border:2px solid white;font-size:11px;line-height:1.2}
+.ai-panel.sc-ai-panel{bottom:108px}
+.ai-head .sc-ai-heading{display:flex;align-items:center;gap:12px;min-width:0}
+.sc-ai-heading .sc-ai-avatar{width:66px;height:66px}
+.sc-ai-heading-text{min-width:0;overflow-wrap:anywhere}
+@media(max-width:600px){.sc-ai-avatar-editor{flex-direction:column;align-items:stretch;padding:16px;gap:12px}.sc-ai-avatar-preview{width:148px;height:148px;align-self:center}.ai-fab.sc-ai-launcher{width:68px;height:68px}.sc-ai-launcher .sc-ai-avatar{width:56px;height:56px}.ai-panel.sc-ai-panel{bottom:94px;max-height:calc(100dvh - 110px)}}
+.ai-panel.sc-ai-panel{bottom:calc(108px + env(safe-area-inset-bottom));height:min(650px,calc(100dvh - 128px - env(safe-area-inset-bottom)))}
+@media(max-width:600px){.ai-panel.sc-ai-panel{bottom:calc(94px + env(safe-area-inset-bottom));height:calc(100dvh - 110px - env(safe-area-inset-bottom))}}

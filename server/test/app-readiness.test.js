@@ -38,21 +38,42 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
       }catch(e){if(e.code==='ERR_ASSERTION')throw e}
       await new Promise(resolve=>setTimeout(resolve,100));
     }
-    assert.equal(ready?.release,'shiftcare-v12-ipad-settings-r3',logs);
+    assert.equal(ready?.release,'shiftcare-v12-ipad-settings-r4',logs);
     assert.equal(ready?.features?.settings,true);
+    assert.equal(ready?.features?.assistantAvatar,true);
     assert.equal((await fetch(base+'/api/health')).status,200);
     const unauth=await fetch(base+'/api/settings');
     assert.equal(unauth.status,401);
-    assert.equal(unauth.headers.get('X-ShiftCare-Settings'),'v12-r3');
+    assert.equal(unauth.headers.get('X-ShiftCare-Settings'),'v12-r4');
     assert.equal((await fetch(base+'/api/settings/report')).status,401);
+    const avatarImage='data:image/jpeg;base64,'+(await fs.readFile(new URL('./fixtures/assistant-avatar.jpg',import.meta.url))).toString('base64');
+    assert.equal((await fetch(base+'/api/ai/avatar')).status,401);
+    let adminToken;
     for(const user of users){
       const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:user.username,password:'temporary-fixture-secret'})});
       assert.equal(login.status,200);
       const {token}=await login.json();
+      const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+      const avatarUrl=base+'/api/settings/assistant-avatar';
+      const write=await fetch(avatarUrl,{method:'PUT',headers,body:JSON.stringify({image:avatarImage})});
+      assert.equal(write.status,user.role==='ADMIN'?200:403);
+      if(user.role==='ADMIN'){
+        adminToken=token;const payload=await write.json();
+        assert.equal(payload.data.assistantAvatar.configured,true);
+        assert(!JSON.stringify(payload).includes(avatarImage));
+      }else{
+        assert.equal((await fetch(avatarUrl,{method:'DELETE',headers})).status,403);
+      }
+      const photo=await fetch(base+'/api/ai/avatar',{headers});
+      assert.equal(photo.status,200);
+      assert.equal((await photo.json()).data.image,avatarImage);
+      const profile=await (await fetch(base+'/api/ai/status',{headers})).json();
+      assert.equal(profile.data.profile.avatarImage.configured,true);
+      assert(!JSON.stringify(profile).includes(avatarImage));
       for(const endpoint of ['/api/settings','/api/settings/report']){
         const response=await fetch(base+endpoint,{headers:{Authorization:'Bearer '+token}});
         assert.equal(response.status,user.role==='ADMIN'?200:403);
-        assert.equal(response.headers.get('X-ShiftCare-Settings'),'v12-r3');
+        assert.equal(response.headers.get('X-ShiftCare-Settings'),'v12-r4');
         if(endpoint==='/api/settings'&&user.role==='ADMIN'){
           const snapshot=await response.json();
           assert.equal(snapshot.data.writable,true);
@@ -65,6 +86,9 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
         }
       }
     }
+    const deleted=await fetch(base+'/api/settings/assistant-avatar',{method:'DELETE',headers:{Authorization:'Bearer '+adminToken}});
+    assert.equal(deleted.status,200);
+    assert.equal((await deleted.json()).data.assistantAvatar.configured,false);
   } finally {
     if(app.exitCode===null){const exited=once(app,'exit');app.kill();await exited}
     await fs.rm(temp,{recursive:true,force:true});

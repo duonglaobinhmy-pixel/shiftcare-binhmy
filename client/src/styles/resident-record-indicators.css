@@ -1,0 +1,15 @@
+.sc-roster-icon-group{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:6px}
+.sc-roster-icon-label{font-size:11px;color:#5a7469;font-weight:600;white-space:nowrap}
+button.sc-roster-event{display:inline-grid;place-items:center;width:38px;height:38px;min-height:38px;padding:0;border:1px solid transparent;border-radius:11px;box-shadow:none;font-size:15px;flex:none}
+button.sc-roster-event:not([class*="sc-event-"]){background:#e8f3ed;color:#266950}
+button.sc-roster-event.sc-roster-red{border-color:#a73538;color:#a73538;background:#fff0ef}
+button.sc-roster-event.sc-roster-amber{border-color:#956012;color:#956012;background:#fff4de}
+.sc-roster-count,.sc-roster-state{display:flex;flex-direction:column;align-items:flex-start;gap:6px;white-space:normal}
+.sc-roster-pending,.sc-roster-status{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:8px;background:#fff0d5;color:#80520a;font-size:12px;font-weight:700;line-height:1.3;width:fit-content}
+.sc-roster-status.sc-roster-red{background:#ffebe9;color:#a73538}
+.sc-roster-status.sc-roster-amber{background:#fff3dc;color:#956012}
+.sc-roster-state .badge{display:inline-flex;align-items:center;gap:4px;white-space:normal;text-align:left}
+@media(pointer:coarse){button.sc-roster-event{width:44px;height:44px;min-height:44px}}
+button.sc-roster-event.sc-event-note,button.sc-roster-event.sc-event-other,button.sc-roster-event.sc-event-hospital,button.sc-roster-event.sc-event-people{background:#e8f3ed;color:#266950}
+.sc-roster-search-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#285d4b;font-weight:700;font-size:13px;padding:8px 12px;background:#eaf4ef;border-radius:10px}
+.sc-roster-search-pending{display:inline-flex;align-items:center;gap:4px;color:#80520a;background:#fff0d5;padding:4px 7px;border-radius:7px}

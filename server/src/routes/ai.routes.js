@@ -7,7 +7,7 @@ import {
   getAIStatus,
   generateDailyReport
 } from '../services/ai.service.js';
-import {publicAIProfile} from '../services/settings.service.js';
+import {publicAIProfile,getAssistantAvatar} from '../services/settings.service.js';
 import { audit } from '../services/audit.service.js';
 
 const router = Router();
@@ -49,6 +49,13 @@ async function safeAudit(user, action, objectType, objectId, detail = {}) {
     );
   }
 }
+
+// Authenticated avatar read is separate from status/profile to avoid repeatedly
+// transferring the compressed image whenever AI status is checked.
+router.get('/avatar',(_req,res)=>{
+  res.set('Cache-Control','no-store');
+  return res.json({success:true,data:getAssistantAvatar()});
+});
 
 router.get('/status', (_req, res) => {
   return res.json({

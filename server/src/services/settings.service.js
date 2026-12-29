@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:
 import { readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {validateAssistantAvatar} from '../utils/assistant-avatar.js';
 
 const path = process.env.SHIFTCARE_SETTINGS_FILE || fileURLToPath(new URL('../../.shiftcare-settings.json', import.meta.url));
 const defaults = { BCARE_BASE_URL:'https://bcare.duonglaobinhmy.com', GEMINI_MODEL:'gemini-2.5-flash', AI_DISPLAY_NAME:'Trợ lý ShiftCare', AI_AVATAR:'🤖', AI_GREETING:'Xin chào! Tôi hỗ trợ tổng hợp chăm sóc theo phạm vi được cấp quyền.', AI_ENABLED:'true', AI_CLEAN_ENABLED:'true', AI_TEMPERATURE:'0.1', AI_MAX_TOKENS:'900', VOICE_ENABLED:'true', VOICE_STT_MODE:'browser', STT_MODEL:'whisper-1', TELEGRAM_ALERTS_ENABLED:'true' };
@@ -12,6 +13,8 @@ const allowedStt = new Set(['https://api.openai.com/v1/audio/transcriptions',pro
 const baseEnv = Object.fromEntries([...fields].map(k=>[k,process.env[k]]));
 let saved = {};
 let loadError = false;
+let avatarState = null;
+const avatarMeta=()=>avatarState?.meta||{configured:false,bytes:0,revision:''};
 function encryptionKey(){
   const secret=process.env.SETTINGS_ENCRYPTION_KEY || process.env.JWT_SECRET || '';
   if(secret.length<32)throw new Error('Cần SETTINGS_ENCRYPTION_KEY hoặc JWT_SECRET tối thiểu 32 ký tự.');
@@ -37,13 +40,15 @@ function apply(){
 export function loadSettings(){
   loadError=false;
   try{saved=decrypt(JSON.parse(readFileSync(path,'utf8')))}catch(e){saved={};if(e.code!=='ENOENT'){loadError=true;console.error('[SETTINGS] Encrypted settings unavailable; using server environment. Writes blocked.')}}
+  avatarState=null;
+  if(saved.assistantAvatar){try{avatarState=validateAssistantAvatar(saved.assistantAvatar)}catch{console.warn('[SETTINGS] Invalid saved assistant avatar; using default.')}}
   apply();
 }
 export function settingsView(){
   const values={};
   for(const k of fields)values[k]=secretFields.has(k)?{configured:!!process.env[k]}:String(process.env[k]??'');
   const keyAvailable=(process.env.SETTINGS_ENCRYPTION_KEY||process.env.JWT_SECRET||'').length>=32;
-  return {values,writable:!loadError&&keyAvailable,source:'BCARE_LEGACY',direction:'READ_ONLY',newIntegrationEnabled:false,allowedStt:[...allowedStt],warning:loadError?'Không đọc được Settings đã mã hóa; đang dùng cấu hình môi trường. Liên hệ quản trị kỹ thuật.':!keyAvailable?'Thiếu khóa mã hóa Settings hợp lệ trên máy chủ. Chưa thể lưu.':''};
+  return {values,assistantAvatar:avatarMeta(),writable:!loadError&&keyAvailable,source:'BCARE_LEGACY',direction:'READ_ONLY',newIntegrationEnabled:false,allowedStt:[...allowedStt],warning:loadError?'Không đọc được Settings đã mã hóa; đang dùng cấu hình môi trường. Liên hệ quản trị kỹ thuật.':!keyAvailable?'Thiếu khóa mã hóa Settings hợp lệ trên máy chủ. Chưa thể lưu.':''};
 }
 export function updateSettings(input){
   if(loadError)throw new Error('Không thể lưu: cần khôi phục khóa mã hóa hoặc file Settings.');
@@ -65,12 +70,28 @@ export function updateSettings(input){
   }
   const next={...saved,...changes};
   if((next.VOICE_STT_MODE??process.env.VOICE_STT_MODE)==='external'&&!(next.STT_API_URL??process.env.STT_API_URL))throw new Error('Chọn địa chỉ STT trước khi bật ghi âm máy chủ.');
+  persist(next);
+  apply();
+  return Object.keys(changes);
+}
+function persist(next){
   const tmp=path+'.'+randomBytes(6).toString('hex')+'.tmp';
   mkdirSync(dirname(path),{recursive:true,mode:0o700});
   try{writeFileSync(tmp,JSON.stringify(encrypt(next)),{mode:0o600,flag:'wx'});renameSync(tmp,path)}catch(e){try{unlinkSync(tmp)}catch{}throw e}
-  saved=next;apply();
-  return Object.keys(changes);
+  saved=next;
+}
+export function getAssistantAvatar(){
+  return {image:avatarState?.image||'',...avatarMeta()};
+}
+export function saveAssistantAvatar(image){
+  if(loadError)throw new Error('Không thể lưu: cần khôi phục khóa mã hóa hoặc file Settings.');
+  const nextState=image===null?null:validateAssistantAvatar(image);
+  const next={...saved};
+  if(nextState)next.assistantAvatar=nextState.image;else delete next.assistantAvatar;
+  persist(next);
+  avatarState=nextState;
+  return avatarMeta();
 }
 export function publicAIProfile(){
-  return { enabled:process.env.AI_ENABLED!=='false', cleanEnabled:process.env.AI_CLEAN_ENABLED!=='false', voiceEnabled:process.env.VOICE_ENABLED!=='false', voiceMode:process.env.VOICE_STT_MODE||'browser', name:process.env.AI_DISPLAY_NAME||defaults.AI_DISPLAY_NAME, avatar:process.env.AI_AVATAR||defaults.AI_AVATAR, greeting:process.env.AI_GREETING||defaults.AI_GREETING };
+  return { enabled:process.env.AI_ENABLED!=='false', cleanEnabled:process.env.AI_CLEAN_ENABLED!=='false', voiceEnabled:process.env.VOICE_ENABLED!=='false', voiceMode:process.env.VOICE_STT_MODE||'browser', name:process.env.AI_DISPLAY_NAME||defaults.AI_DISPLAY_NAME, avatar:process.env.AI_AVATAR||defaults.AI_AVATAR, avatarImage:avatarMeta(), greeting:process.env.AI_GREETING||defaults.AI_GREETING };
 }

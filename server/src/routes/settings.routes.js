@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate, allowRoles } from '../middleware/auth.js';
-import { settingsView, updateSettings } from '../services/settings.service.js';
+import { settingsView, updateSettings, saveAssistantAvatar } from '../services/settings.service.js';
 import { getPool } from '../services/db.service.js';
 import { audit } from '../services/audit.service.js';
 import { diagnostics, clearBcareTokenCache } from '../services/bcare.service.js';
@@ -8,7 +8,7 @@ import { resetGeminiBlock, getAIStatus, testGeminiConnection } from '../services
 
 const router=Router();
 // Mark responses from this specific router, including auth failures, for deploy checks.
-router.use((_req,res,next)=>{res.set('Cache-Control','no-store');res.set('X-ShiftCare-Settings','v12-r3');next()});
+router.use((_req,res,next)=>{res.set('Cache-Control','no-store');res.set('X-ShiftCare-Settings','v12-r4');next()});
 router.use(authenticate,allowRoles('ADMIN'));
 router.get('/', (_req,res)=>res.json({success:true,data:settingsView()}));
 router.put('/', async(req,res)=>{
@@ -19,6 +19,22 @@ router.put('/', async(req,res)=>{
     try{await audit(req.user,'SETTINGS_UPDATE','settings',null,{fields:changed})}catch{console.warn('[SETTINGS] audit unavailable')}
     res.json({success:true,data:settingsView()});
   }catch(e){res.status(400).json({success:false,message:e.message})}
+});
+// Avatar has an independent write action; normal settings changes are preserved.
+router.put('/assistant-avatar',async(req,res)=>{
+  try{
+    if(typeof req.body?.image!=='string')return res.status(400).json({success:false,message:'Thiếu ảnh đại diện.'});
+    const meta=saveAssistantAvatar(req.body.image);
+    try{await audit(req.user,'SETTINGS_UPDATE','settings',null,{fields:['assistantAvatar'],bytes:meta.bytes})}catch{console.warn('[SETTINGS] audit unavailable')}
+    return res.json({success:true,data:settingsView()});
+  }catch(e){return res.status(400).json({success:false,message:e.message})}
+});
+router.delete('/assistant-avatar',async(req,res)=>{
+  try{
+    saveAssistantAvatar(null);
+    try{await audit(req.user,'SETTINGS_UPDATE','settings',null,{fields:['assistantAvatar'],removed:true})}catch{console.warn('[SETTINGS] audit unavailable')}
+    return res.json({success:true,data:settingsView()});
+  }catch(e){return res.status(400).json({success:false,message:e.message})}
 });
 router.post('/test/bcare',async(_req,res)=>{
   const r=await diagnostics();
