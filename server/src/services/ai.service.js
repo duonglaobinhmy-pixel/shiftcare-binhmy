@@ -1,3 +1,4 @@
+import {publicAIProfile} from './settings.service.js';
 import { getStore } from './store.service.js';
 import { getReportBundleFast } from './fast-query.service.js';
 
@@ -207,6 +208,7 @@ function geminiModelCandidates(){
 function isAccessDenied(error){return /project has been denied access|permission denied|access denied|api key.*(invalid|blocked)|forbidden|403/i.test(String(error?.message||''))}
 let geminiBlockedReason='';
 let geminiBlockedUntil=0;
+export function resetGeminiBlock(){geminiBlockedReason='';geminiBlockedUntil=0}
 function geminiBlocked(){
   if(geminiBlockedUntil&&Date.now()>=geminiBlockedUntil){geminiBlockedReason='';geminiBlockedUntil=0}
   return Boolean(geminiBlockedReason);
@@ -218,12 +220,13 @@ export function getAIStatus(){
   const geminiConfigured=Boolean(text(process.env.GEMINI_API_KEY));
   const sttFallbackConfigured=Boolean(text(process.env.STT_API_URL));
   return {
+    profile:publicAIProfile(),
     geminiConfigured,
     geminiAvailable:geminiConfigured&&!geminiBlocked(),
     geminiBlocked:geminiBlocked(),
     geminiWarning:publicGeminiWarning(),
     browserSpeechPreferred:true,
-    voiceMode:'browser-speech',
+    voiceMode:publicAIProfile().voiceMode,
     sttFallbackConfigured,
     internalReportAvailable:true
   };
@@ -231,7 +234,7 @@ export function getAIStatus(){
 
 async function callGeminiText(key,model,body){
   const url=`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(25000),redirect:'error'});
   const data=await response.json().catch(()=>({}));
   if(!response.ok){const error=new Error(data?.error?.message||`Gemini HTTP ${response.status}`);error.status=response.status;throw error}
   return data;
@@ -239,9 +242,9 @@ async function callGeminiText(key,model,body){
 
 async function askGemini(context,message){
   const key=text(process.env.GEMINI_API_KEY);
-  if(!key||geminiBlocked())return null;
+  if(!key||geminiBlocked()||!publicAIProfile().enabled)return null;
   const system='Bạn là trợ lý báo cáo ShiftCare Bình Mỹ. CHỈ dùng CONTEXT JSON. Không chẩn đoán, không bịa số, không suy diễn dữ liệu thiếu, không sửa hồ sơ. Phải tôn trọng đúng khoảng ngày/cơ sở/resident trong context. Ưu tiên cảnh báo đỏ/vàng, bàn giao, sinh hiệu bất thường và biến động gần nhất. Trả lời tiếng Việt rõ, ngắn, có số liệu đúng như context.';
-  const body={contents:[{role:'user',parts:[{text:`${system}\n\nCONTEXT JSON:\n${JSON.stringify(context)}\n\nYÊU CẦU:\n${message}`}]}],generationConfig:{temperature:0.1,maxOutputTokens:900}};
+  const body={contents:[{role:'user',parts:[{text:`${system}\n\nCONTEXT JSON:\n${JSON.stringify(context)}\n\nYÊU CẦU:\n${message}`}]}],generationConfig:{temperature:Number(process.env.AI_TEMPERATURE||0.1),maxOutputTokens:Number(process.env.AI_MAX_TOKENS||900)}};
   let lastError=null;
   for(const model of geminiModelCandidates()){
     try{
@@ -251,7 +254,7 @@ async function askGemini(context,message){
       throw new Error('Gemini không trả nội dung.');
     }catch(error){
       lastError=error;
-      console.error(`[AI] Gemini ${model} failed:`,error?.message||error);
+      console.error(`[AI] Gemini ${model} failed:`,error?.status||'REQUEST_FAILED');
       if(isAccessDenied(error)){markGeminiBlocked(error);break}
     }
   }
@@ -266,7 +269,7 @@ export async function answerAI(user,message,scope={}){
     answer:fallbackAnswer(message,context),
     mode:'local-report',
     model:null,
-    warning:geminiBlocked()?publicGeminiWarning():(gemini?.error?`AI ngoài tạm không khả dụng; đã dùng báo cáo nội bộ: ${String(gemini.error?.message||'')}`:'Đang dùng báo cáo nội bộ từ CSDL.'),
+    warning:geminiBlocked()?publicGeminiWarning():(gemini?.error?`AI ngoài tạm không khả dụng; đã dùng báo cáo nội bộ: ${'kiểm tra cấu hình và quyền truy cập'}`:'Đang dùng báo cáo nội bộ từ CSDL.'),
     sources:sourceRows(context),
     scope:context.scope,
     stats:context.stats
@@ -306,6 +309,7 @@ function safeTranscript(original,candidate){
 export async function cleanTranscriptAI(value){
   const original=text(value),local=conservativeTranscript(original),key=text(process.env.GEMINI_API_KEY);
   if(!original)return{original:'',cleaned:'',mode:'local'};
+  if(!publicAIProfile().cleanEnabled)return{original,cleaned:original,mode:'disabled',warning:'Chức năng chỉnh câu từ đang tắt.'};
   if(geminiBlocked())return{original,cleaned:local,mode:'local-fallback',warning:publicGeminiWarning()};
   if(!key)return{original,cleaned:local,mode:'local',warning:'Đã làm sạch cục bộ; không cần AI ngoài.'};
   const instruction='Chỉ sửa dấu câu, viết hoa, khoảng trắng và chuẩn hóa SpO2/mmHg/độ C. CẤM đổi, thêm hoặc xóa con số; cấm thêm triệu chứng, chẩn đoán, hành động, tên người hoặc thời gian. Chỉ trả JSON {"cleaned":"..."}.';
@@ -344,9 +348,9 @@ async function transcribeExternalSTT(data,mimeType,size){
   if(model)form.append('model',model);
   form.append('language','vi');
   const headers={};if(key)headers.Authorization=`Bearer ${key}`;
-  const response=await fetch(url,{method:'POST',headers,body:form});
+  const response=await fetch(url,{method:'POST',headers,body:form,signal:AbortSignal.timeout(45000),redirect:'error'});
   const payload=await response.json().catch(()=>({}));
-  if(!response.ok){const error=new Error(payload?.error?.message||payload?.message||`STT HTTP ${response.status}`);error.status=response.status;throw error}
+  if(!response.ok){const error=new Error(`Dịch vụ STT từ chối yêu cầu (HTTP ${response.status}). Kiểm tra quyền, API key và model.`);error.status=response.status;throw error}
   const transcript=text(payload?.text||payload?.transcript||payload?.data?.text||payload?.data?.transcript);
   if(!transcript)throw new Error('Dịch vụ STT không trả nội dung chép lời.');
   return{transcript:conservativeTranscript(transcript),mode:'external-stt',model,mimeType,sizeBytes:size};
@@ -360,9 +364,16 @@ export async function transcribeAudioAI(audioBase64,mimeType='audio/webm'){
   const size=Buffer.byteLength(data,'base64');
   if(!data||size<100)throw new Error('Đoạn âm thanh trống hoặc quá ngắn.');
   if(size>6*1024*1024)throw new Error('Đoạn âm thanh vượt quá giới hạn 6 MB.');
+  if(!publicAIProfile().voiceEnabled || publicAIProfile().voiceMode!=='external')throw Object.assign(new Error('Ghi âm máy chủ chưa được Admin bật.'),{status:403});
   const external=await transcribeExternalSTT(data,normalizedMime,size);
   if(external)return external;
   const error=new Error('Server không dùng Gemini để chép lời nữa. Hãy dùng nhận dạng giọng nói trực tiếp trên Chrome/Safari hoặc cấu hình STT_API_URL.');
   error.status=503;
   throw error;
+}
+
+export async function testGeminiConnection(){
+  const key=text(process.env.GEMINI_API_KEY),model=geminiModelCandidates()[0];
+  if(!key)return{ok:false,message:'Chưa cấu hình API key.'};
+  try{const result=await callGeminiText(key,model,{contents:[{parts:[{text:'Reply OK'}]}],generationConfig:{maxOutputTokens:32}});return{ok:!!result?.candidates?.length,model}}catch(e){return{ok:false,model,message:'Gemini không phản hồi thành công. Kiểm tra quyền project và model.'}}
 }

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, allowPermission } from '../middleware/auth.js';
 import {
   answerAI,
   cleanTranscriptAI,
@@ -7,6 +7,7 @@ import {
   getAIStatus,
   generateDailyReport
 } from '../services/ai.service.js';
+import {publicAIProfile} from '../services/settings.service.js';
 import { audit } from '../services/audit.service.js';
 
 const router = Router();
@@ -57,6 +58,7 @@ router.get('/status', (_req, res) => {
 });
 
 router.post('/chat', async (req, res) => {
+  if(!publicAIProfile().enabled)return res.status(403).json({success:false,message:'Admin đã tắt trợ lý AI.'});
   const message = normalizeMessage(req.body?.message);
 
   if (!message) {
@@ -122,6 +124,7 @@ router.post('/chat', async (req, res) => {
 });
 
 router.get('/report', async (req, res) => {
+  if(!publicAIProfile().enabled)return res.status(403).json({success:false,message:'Admin đã tắt trợ lý AI.'});
   const scope = normalizeScope(req.query || {});
 
   try {
@@ -162,7 +165,7 @@ router.get('/report', async (req, res) => {
   }
 });
 
-router.post('/clean-transcript', async (req, res) => {
+router.post('/clean-transcript', allowPermission('CARE.CREATE','CARE.UPDATE'), async (req, res) => {
   const value = String(
     req.body?.text || ''
   ).trim();
@@ -214,7 +217,7 @@ router.post('/clean-transcript', async (req, res) => {
   }
 });
 
-router.post('/transcribe-audio', async (req, res) => {
+router.post('/transcribe-audio', allowPermission('CARE.CREATE','CARE.UPDATE'), async (req, res) => {
   const audioBase64 = String(
     req.body?.audioBase64 || ''
   );
@@ -253,15 +256,10 @@ router.post('/transcribe-audio', async (req, res) => {
       data
     });
   } catch (error) {
-    console.error(
-      '[AI AUDIO] transcribe failed:',
-      error
-    );
+    console.error('[AI AUDIO] transcribe failed:', error?.status||'STT_ERROR');
 
     const status =
-      Number(error?.status) === 503
-        ? 503
-        : 500;
+      [403,503].includes(Number(error?.status))?Number(error.status):500;
 
     return res.status(status).json({
       success: false,

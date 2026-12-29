@@ -1,4 +1,6 @@
 import './config/env.js';
+import {loadSettings} from './services/settings.service.js';
+loadSettings();
 
 import express from 'express';
 import cors from 'cors';
@@ -117,6 +119,8 @@ async function loadApplicationModules() {
     console.log('[IMPORT 4] ai.routes.js OK');
 
     app.use('/api/ai', aiRoutes);
+    const {default: settingsRoutes}=await import('./routes/settings.routes.js');
+    app.use('/api/settings',settingsRoutes);
 
 
     console.log('[IMPORT 5] medication.routes.js...');

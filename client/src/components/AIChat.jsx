@@ -44,8 +44,7 @@ export default function AIChat(){
   const [status,setStatus]=useState(null);
 
   useEffect(()=>{
-    if(!open)return;
-    api.aiStatus().then(r=>setStatus(r?.data||null)).catch(()=>setStatus(null));
+    api.aiStatus().then(r=>{const next=r?.data||null;setStatus(next);if(next?.profile?.greeting)setRows(current=>current.length===1?[{role:'assistant',content:next.profile.greeting}]:current)}).catch(()=>setStatus(null));
   },[open]);
 
   function addAssistant(data){
@@ -89,12 +88,13 @@ export default function AIChat(){
 
   const aiLabel=status?.geminiAvailable?'Gemini + cơ sở dữ liệu':'Báo cáo nội bộ từ cơ sở dữ liệu';
 
+  if(status?.profile?.enabled===false)return null;
   return <>
-    <button className="ai-fab" onClick={()=>setOpen(value=>!value)}>AI</button>
+    <button className="ai-fab" onClick={()=>setOpen(value=>!value)}>{status?.profile?.avatar||'✨'} AI</button>
     {open&&<div className="ai-panel">
       <div className="ai-head">
         <div>
-          <b>Trợ lý ShiftCare</b>
+          <b>{status?.profile?.name||'Trợ lý ShiftCare'}</b>
           <small>Chỉ đọc • theo quyền tài khoản</small>
           <small>Phạm vi: {scopeLabel(scope)}</small>
           <small>{aiLabel}</small>

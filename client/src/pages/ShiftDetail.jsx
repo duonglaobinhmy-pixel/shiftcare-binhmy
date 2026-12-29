@@ -3,10 +3,11 @@ import { useEffect,useMemo,useRef,useState } from 'react';
 import { useNavigate,useParams,useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { validateCareText } from '../utils/care-text-validation';
+import { makeRecorder, stopMicrophone, asAudioPayload } from '../utils/voice-recording';
 import '../styles/shift-pagination.css';
 import { useAuth } from '../context/AuthContext';
 
-const categories=[['HEALTH','Sức khỏe'],['NUTRITION','Dinh dưỡng / ăn uống'],['INCIDENT','Ngã / sự cố'],['PSYCHOLOGY','Tâm lý / hành vi'],['SKIN','Ngoài da'],['OTHER','Khác']];
+const categories=[['HEALTH','🩺 Sức khỏe'],['NUTRITION','🍲 Dinh dưỡng / ăn uống'],['INCIDENT','⚠️ Ngã / sự cố'],['PSYCHOLOGY','💚 Tâm lý / hành vi'],['SKIN','🩹 Ngoài da'],['OTHER','Khác']];
 const eventTypes=[['OBSERVATION','Theo dõi / quan sát'],['FALL','Ngã / trượt'],['PAIN','Đau / khó chịu'],['MEAL','Ăn uống'],['RESPIRATORY','Hô hấp / đờm'],['SKIN','Da / vết thương'],['BEHAVIOR','Hành vi / tâm lý'],['FAMILY','Người nhà'],['OTHER','Khác']];
 const residentStatuses=[['IN_FACILITY','Tại cơ sở'],['HOME_LEAVE','Về nhà'],['HOSPITAL','Đi viện']];
 const levels=Object.entries(DISPLAY_LABELS.priority);
@@ -116,6 +117,7 @@ function parseVoiceVitals(transcript){
 export default function ShiftDetail(){
   const {id,residentId:routeResidentId}=useParams(),navigate=useNavigate(),[searchParams]=useSearchParams(),{user,can,refreshUser}=useAuth();
   const [careTextAttempted,setCareTextAttempted]=useState(false);
+  const [textReview,setTextReview]=useState(null);
   const [resolveError,setResolveError]=useState('');
   const [history,setHistory]=useState({items:[],nextOffset:null,loading:false,error:''});
   const historyRequestRef=useRef(0);
@@ -131,7 +133,7 @@ export default function ShiftDetail(){
   const recognitionRef=useRef(null),speechTimerRef=useRef(null),speechRestartRef=useRef(null),speechShouldRunRef=useRef(false),voiceBufferRef=useRef(''),voiceFinalRef=useRef(''),voiceInterimRef=useRef(''),voiceBaseRef=useRef(''),voiceConfidenceRef=useRef(0),voiceFailedRef=useRef(false),voiceCompletedRef=useRef(true),mediaRecorderRef=useRef(null),mediaStreamRef=useRef(null),audioChunksRef=useRef([]),mediaActiveRef=useRef(false),voiceSessionRef=useRef(0),voiceModeRef=useRef(''),speechNetworkErrorsRef=useRef(0);
   async function load({preserveEntry=false}={}){try{setErr('');await refreshUser();const next=(await api.shift(id)).data;skipEntryResetRef.current=preserveEntry;setD(next);api.glucoseSchedule(id).then(r=>setGlucoseSchedule(r.data||[])).catch(()=>setGlucoseSchedule([]))}catch(e){setErr(e.message)}}
   useEffect(()=>{load()},[id]);
-  useEffect(()=>()=>{if(speechTimerRef.current)clearTimeout(speechTimerRef.current);if(speechRestartRef.current)clearTimeout(speechRestartRef.current);speechShouldRunRef.current=false;recognitionRef.current?.abort?.();mediaRecorderRef.current&&(mediaRecorderRef.current.onstop=null);try{if(mediaRecorderRef.current?.state!=='inactive')mediaRecorderRef.current?.stop()}catch{}mediaStreamRef.current?.getTracks?.().forEach(track=>track.stop())},[]);
+  useEffect(()=>()=>{voiceSessionRef.current+=1;if(speechTimerRef.current)clearTimeout(speechTimerRef.current);if(speechRestartRef.current)clearTimeout(speechRestartRef.current);speechShouldRunRef.current=false;recognitionRef.current?.abort?.();mediaRecorderRef.current&&(mediaRecorderRef.current.onstop=null);try{if(mediaRecorderRef.current?.state!=='inactive')mediaRecorderRef.current?.stop()}catch{}mediaStreamRef.current?.getTracks?.().forEach(track=>track.stop())},[]);
   useEffect(()=>{if(!d)return;if(skipEntryResetRef.current){skipEntryResetRef.current=false;return}const rid=routeResidentId||searchParams.get('residentId'),openForm=!!routeResidentId||searchParams.get('quick')==='1'||searchParams.has('mode');if(rid&&openForm){const r=d.residents.find(x=>String(x.residentId)===String(rid));if(r){setCareTextAttempted(false);const editId=searchParams.get('edit');const record=editId&&d.changes.find(x=>String(x.id)===editId&&String(x.residentId)===String(rid));if(record){if(canUpdate&&d.shift.status==='OPEN')editChange(record);else setErr('Ca đã bàn giao hoặc tài khoản không có quyền sửa ghi nhận.')}else{setSel(r);setForm({...freshForm(),entryMode:searchParams.get('mode')==='full'?'FULL':'QUICK'})}}}},[d,routeResidentId,searchParams]);
   useEffect(()=>{if(!d)return;const rid=searchParams.get('residentId'),alertId=searchParams.get('focusAlert')||d.changes.find(x=>x.residentId===rid&&x.attentionStatus==='OPEN')?.id,index=d.changes.findIndex(x=>x.id===alertId);if(index<0)return;const timer=setTimeout(()=>{const el=document.querySelectorAll('.log-card')[index];el?.scrollIntoView({behavior:'smooth',block:'center'});el?.classList.add('focus-pulse');setTimeout(()=>el?.classList.remove('focus-pulse'),2400)},120);return()=>clearTimeout(timer)},[d,searchParams]);
   async function loadResidentHistory(offset=0){
@@ -200,6 +202,9 @@ export default function ShiftDetail(){
     voiceCompletedRef.current=true;
     mediaActiveRef.current=false;
     voiceModeRef.current='';
+    setTextReview(null);
+    if(mediaRecorderRef.current){mediaRecorderRef.current.onstop=null;try{if(mediaRecorderRef.current.state!=='inactive')mediaRecorderRef.current.stop()}catch{}}
+    stopMicrophone(mediaStreamRef.current);mediaStreamRef.current=null;mediaRecorderRef.current=null;
     try{recognitionRef.current?.abort?.()}catch{}
     recognitionRef.current=null;
     setListening(false);
@@ -232,6 +237,10 @@ export default function ShiftDetail(){
     setVoiceLiveStatus('');
   }
   function stopVoice(){
+    if(voiceModeRef.current==='external'){
+      const recorder=mediaRecorderRef.current;clearVoiceTimer();setListening(false);setVoiceProcessing(true);setVoiceLiveStatus('Đang chép lời…');
+      if(recorder?.state==='recording')recorder.stop();return;
+    }
     if(!listening&&!speechShouldRunRef.current)return;
     clearVoiceTimer();
     speechShouldRunRef.current=false;
@@ -239,7 +248,7 @@ export default function ShiftDetail(){
     setListening(false);
     setVoiceLiveStatus('Đang hoàn tất bản chép lời…');
     try{recognitionRef.current?.stop?.()}catch{}
-    setTimeout(()=>finishVoiceReview('browser-speech'),350);
+    const session=voiceSessionRef.current;setTimeout(()=>{if(session===voiceSessionRef.current)finishVoiceReview('browser-speech')},350);
   }
   function beginBrowserRecognition(sessionId){
     const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -262,6 +271,7 @@ export default function ShiftDetail(){
 
     recognition.onstart=()=>setVoiceLiveStatus('Đang nghe trực tiếp từ micro…');
     recognition.onresult=event=>{
+      if(sessionId!==voiceSessionRef.current)return;
       let finalAdded='',interim='';
       for(let i=event.resultIndex;i<event.results.length;i++){
         const alt=event.results[i]?.[0];
@@ -277,6 +287,7 @@ export default function ShiftDetail(){
       if(transcript)setVoiceLiveStatus('Đã nhận giọng nói. Tiếp tục nói hoặc bấm Dừng & kiểm tra.');
     };
     recognition.onerror=event=>{
+      if(sessionId!==voiceSessionRef.current)return;
       const code=String(event?.error||'unknown');
       console.warn('[VOICE]',code);
       if(code==='aborted')return;
@@ -293,7 +304,7 @@ export default function ShiftDetail(){
       if(code==='network'){
         speechNetworkErrorsRef.current+=1;
         voiceFailedRef.current=true;speechShouldRunRef.current=false;mediaActiveRef.current=false;setListening(false);
-        setErr('Dịch vụ nhận dạng giọng nói của trình duyệt đang lỗi mạng. Không gửi audio sang Gemini. Kiểm tra Internet rồi thử lại.');
+        setErr('Dịch vụ nhận dạng trình duyệt đang lỗi mạng. Thử lại hoặc nhờ Admin bật ghi âm STT.');
         return;
       }
       if(code==='no-speech')setVoiceLiveStatus('Chưa nghe thấy lời nói. Hãy nói gần micro hơn…');
@@ -337,43 +348,67 @@ export default function ShiftDetail(){
     setErr('');
   }
 
+  async function startServerRecording(sessionId){
+    if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw new Error('Thiết bị không hỗ trợ ghi âm.');
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(sessionId!==voiceSessionRef.current){stopMicrophone(stream);return}
+    mediaStreamRef.current=stream;
+    let recorder;
+    try{recorder=makeRecorder(stream)}catch(e){stopMicrophone(stream);throw e}
+    mediaRecorderRef.current=recorder;audioChunksRef.current=[];voiceModeRef.current='external';mediaActiveRef.current=true;
+    recorder.ondataavailable=e=>{if(e.data?.size)audioChunksRef.current.push(e.data)};
+    recorder.onerror=()=>{if(sessionId===voiceSessionRef.current){cancelVoice();setErr('Ghi âm gặp lỗi. Hãy thử lại.')}};
+    recorder.onstop=async()=>{
+      stopMicrophone(stream);clearVoiceTimer();
+      if(sessionId!==voiceSessionRef.current)return;
+      mediaStreamRef.current=null;mediaRecorderRef.current=null;mediaActiveRef.current=false;setListening(false);setVoiceProcessing(true);
+      try{
+        const chunks=audioChunksRef.current;audioChunksRef.current=[];
+        const payload=await asAudioPayload(chunks,recorder.mimeType);
+        const result=await api.transcribeAudio(payload.base64,payload.mimeType);
+        if(sessionId===voiceSessionRef.current)openVoiceReview(result?.data?.transcript,'external-stt',0);
+      }catch(e){if(sessionId===voiceSessionRef.current)setErr(e.message)}
+      finally{if(sessionId===voiceSessionRef.current){setVoiceProcessing(false);setVoiceLiveStatus('');voiceModeRef.current=''}}
+    };
+    try{recorder.start();setListening(true);setVoiceLiveStatus('Đang ghi âm…');speechTimerRef.current=setTimeout(stopVoice,30000)}
+    catch(e){stopMicrophone(stream);mediaRecorderRef.current=null;throw e}
+  }
   async function startVoice(){
     if(listening){stopVoice();return}
-    setErr('');
-    setVoiceProcessing(false);
-    resetVoiceState();
-    const sessionId=voiceSessionRef.current+1;
-    voiceSessionRef.current=sessionId;
-    const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if(!SpeechRecognition){
-      setErr('Trình duyệt này chưa hỗ trợ Speech Recognition. Không còn fallback qua Gemini audio để tránh lỗi “project denied access”.');
-      return;
-    }
-    if(!window.isSecureContext&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1'){
-      setErr('Nhập giọng nói cần HTTPS hoặc localhost.');
-      return;
-    }
+    if(voiceProcessing)return;
+    setErr('');setVoiceProcessing(true);resetVoiceState();
+    const sessionId=++voiceSessionRef.current;
     try{
-      setVoiceLiveStatus('Đang kiểm tra quyền micro…');
+      if(!window.isSecureContext)throw new Error('Nhập giọng nói cần HTTPS hoặc localhost.');
+      const status=(await api.aiStatus()).data;
+      if(sessionId!==voiceSessionRef.current)return;
+      if(status?.profile?.voiceEnabled===false)throw new Error('Admin đã tắt nhập bằng giọng nói.');
+      if(status?.profile?.voiceMode==='external'){
+        if(!status.sttFallbackConfigured)throw new Error('Admin chưa cấu hình dịch vụ STT.');
+        if(!window.confirm('Đoạn ghi âm sẽ được gửi đến dịch vụ chép lời đã được Admin cấu hình. Tiếp tục?'))return;
+        await startServerRecording(sessionId);return;
+      }
+      const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+      if(!SpeechRecognition)throw new Error('Trình duyệt không hỗ trợ nhận dạng. Nhờ Admin bật chế độ ghi âm STT trong Settings.');
       if(navigator.mediaDevices?.getUserMedia){
         const probe=await navigator.mediaDevices.getUserMedia({audio:true});
-        probe.getTracks().forEach(track=>track.stop());
+        probe.getTracks().forEach(t=>t.stop());
       }
-    }catch(error){
-      if(error?.name==='NotAllowedError'||error?.name==='SecurityError')setErr('Chưa cấp quyền Microphone. Bấm biểu tượng cạnh địa chỉ → Microphone: Allow rồi tải lại trang.');
-      else setErr(`Không mở được micro: ${error?.message||error}`);
-      setVoiceLiveStatus('');
-      return;
-    }
-    if(sessionId!==voiceSessionRef.current)return;
-    mediaActiveRef.current=true;
-    speechShouldRunRef.current=true;
-    voiceModeRef.current='browser';
-    setListening(true);
-    setVoiceLiveStatus('Đang mở nhận dạng giọng nói…');
-    beginBrowserRecognition(sessionId);
-    clearVoiceTimer();
-    speechTimerRef.current=setTimeout(stopVoice,30000);
+      if(sessionId!==voiceSessionRef.current)return;
+      mediaActiveRef.current=true;speechShouldRunRef.current=true;voiceModeRef.current='browser';setListening(true);
+      setVoiceLiveStatus('Đang mở nhận dạng giọng nói…');beginBrowserRecognition(sessionId);clearVoiceTimer();speechTimerRef.current=setTimeout(stopVoice,30000);
+    }catch(e){if(sessionId===voiceSessionRef.current){setErr(e?.name==='NotAllowedError'?'Chưa cấp quyền micro. Kiểm tra quyền microphone trong trình duyệt.':e.message);setVoiceLiveStatus('');setListening(false)}}
+    finally{if(sessionId===voiceSessionRef.current)setVoiceProcessing(false)}
+  }
+  async function polishField(field){
+    const original=String(form[field]||'').trim();
+    if(!original||voiceProcessing||listening)return;
+    setErr('');setVoiceProcessing(true);const session=voiceSessionRef.current;
+    try{
+      const r=await api.cleanTranscript(original);
+      if(session===voiceSessionRef.current)setTextReview({field,original,cleaned:r.data?.cleaned||original,mode:r.data?.mode,warning:r.data?.warning});
+    }catch(e){if(session===voiceSessionRef.current)setErr(e.message)}
+    finally{if(session===voiceSessionRef.current)setVoiceProcessing(false)}
   }
   function chooseVoiceText(text){
     if(!voiceReview)return;
@@ -522,8 +557,8 @@ export default function ShiftDetail(){
         <div className="entry-layout"><div className="entry-form">
           <div className="form-grid entry-grid"><label>Mức ưu tiên<select value={form.priority} onChange={e=>setForm({...form,priority:e.target.value})}>{levels.map(x=><option value={x[0]} key={x[0]}>{x[1]}</option>)}</select></label><label>Trạng thái NCT<select value={form.residentStatus} onChange={e=>setForm({...form,residentStatus:e.target.value})}>{residentStatuses.map(x=><option value={x[0]} key={x[0]}>{x[1]}</option>)}</select></label><label>Ngày giờ ghi nhận (giờ Việt Nam)<input type="datetime-local" required step="60" value={form.occurredAt} onChange={e=>setForm({...form,occurredAt:e.target.value})}/><small>Thời điểm thực hiện; thời gian lưu được hệ thống ghi riêng.</small></label></div>
           <fieldset className="vitals-fieldset"><legend>Nhóm ghi nhận (chọn nhiều, lưu một lần)</legend><div className="form-grid entry-grid">{categories.map(([code,label])=><label className="check" key={code}><input type="checkbox" checked={form.categoryCodes.includes(code)} onChange={e=>setForm(current=>{const categoryCodes=e.target.checked?[...current.categoryCodes,code]:current.categoryCodes.filter(x=>x!==code);return {...current,categoryCodes,category:categoryCodes[0]||''}})}/>{label}</label>)}</div></fieldset>
-          <label>01 · Ghi nhận *<span className="voice-row"><textarea ref={contentRef} required maxLength={2000} aria-required="true" aria-invalid={careTextAttempted&&!!validateCareText(form).errors.content} className={careTextAttempted&&validateCareText(form).errors.content?'invalid':''} autoFocus placeholder="Ví dụ: hai bàn chân phù, ăn kém; hoặc trượt ngã đau vai phải..." value={form.content} onChange={e=>setForm({...form,content:e.target.value})}/><button type="button" aria-pressed={listening} disabled={voiceProcessing} className={`voice-button ${listening?'listening':''} ${voiceProcessing?'processing':''}`} onClick={startVoice}>{listening?'■ Dừng & kiểm tra':'🎙 Nhập bằng giọng nói'}</button></span>{careTextAttempted&&validateCareText(form).errors.content&&<small className="field-error" role="alert">{validateCareText(form).errors.content}</small>}{listening&&<small className="listening-hint">● {voiceLiveStatus||'Đang nghe…'} Hệ thống cập nhật cuốn chiếu khoảng 3 giây/lần và tự dừng sau 30 giây.</small>}</label>
-          <label>02 · Xử lý / hành động đã thực hiện *<textarea ref={interventionRef} required maxLength={2000} aria-required="true" aria-invalid={careTextAttempted&&!!validateCareText(form).errors.intervention} className={careTextAttempted&&validateCareText(form).errors.intervention?'invalid':''} placeholder="Ghi rõ việc đã thực hiện hoặc cách theo dõi đã thực hiện." value={form.intervention} onChange={e=>setForm({...form,intervention:e.target.value})}/>{careTextAttempted&&validateCareText(form).errors.intervention&&<small className="field-error" role="alert">{validateCareText(form).errors.intervention}</small>}</label>
+          <label>01 · Ghi nhận *<span className="voice-row"><textarea ref={contentRef} required maxLength={2000} aria-required="true" aria-invalid={careTextAttempted&&!!validateCareText(form).errors.content} className={careTextAttempted&&validateCareText(form).errors.content?'invalid':''} autoFocus placeholder="Ví dụ: hai bàn chân phù, ăn kém; hoặc trượt ngã đau vai phải..." value={form.content} onChange={e=>setForm({...form,content:e.target.value})}/><button type="button" aria-pressed={listening} disabled={voiceProcessing} className={`voice-button ${listening?'listening':''} ${voiceProcessing?'processing':''}`} onClick={startVoice}>{listening?'■ Dừng & kiểm tra':'🎙 Nhập bằng giọng nói'}</button></span><button type="button" className="secondary" disabled={!form.content.trim()||voiceProcessing||listening} onClick={()=>polishField('content')}>✨ AI chỉnh câu từ ghi nhận</button>{careTextAttempted&&validateCareText(form).errors.content&&<small className="field-error" role="alert">{validateCareText(form).errors.content}</small>}{listening&&<small className="listening-hint">● {voiceLiveStatus||'Đang nghe…'} Tự dừng sau 30 giây.</small>}</label>
+          <label>02 · Xử lý / hành động đã thực hiện *<textarea ref={interventionRef} required maxLength={2000} aria-required="true" aria-invalid={careTextAttempted&&!!validateCareText(form).errors.intervention} className={careTextAttempted&&validateCareText(form).errors.intervention?'invalid':''} placeholder="Ghi rõ việc đã thực hiện hoặc cách theo dõi đã thực hiện." value={form.intervention} onChange={e=>setForm({...form,intervention:e.target.value})}/><button type="button" className="secondary" disabled={!form.intervention.trim()||voiceProcessing||listening} onClick={()=>polishField('intervention')}>✨ AI chỉnh câu từ xử lý</button>{careTextAttempted&&validateCareText(form).errors.intervention&&<small className="field-error" role="alert">{validateCareText(form).errors.intervention}</small>}</label>
           <fieldset className="vitals-fieldset"><legend>Dấu hiệu sinh tồn — nhập số trực tiếp</legend><div className="vitals-grid"><label>Mạch (lần/phút)<input className={vitalErrors.pulse?'invalid':''} type="text" inputMode="numeric" pattern="[0-9]*" placeholder="20–250" value={form.pulse} onChange={numericChange(setForm,'pulse')}/>{vitalErrors.pulse&&<small className="field-error">{vitalErrors.pulse}</small>}</label><label>Nhiệt độ (°C)<input className={vitalErrors.temperature?'invalid':''} type="text" inputMode="decimal" placeholder="30–45" value={form.temperature} onChange={numericChange(setForm,'temperature',{decimal:true,maxDecimals:1})}/>{vitalErrors.temperature&&<small className="field-error">{vitalErrors.temperature}</small>}</label><label>Huyết áp (mmHg)<span className="bp-inputs"><input className={vitalErrors.bpSys?'invalid':''} type="text" inputMode="numeric" pattern="[0-9]*" placeholder="Tâm thu" value={form.bpSys} onChange={numericChange(setForm,'bpSys')}/><b>/</b><input className={vitalErrors.bpDia?'invalid':''} type="text" inputMode="numeric" pattern="[0-9]*" placeholder="Tâm trương" value={form.bpDia} onChange={numericChange(setForm,'bpDia')}/></span>{(vitalErrors.bpSys||vitalErrors.bpDia)&&<small className="field-error">{vitalErrors.bpSys||vitalErrors.bpDia}</small>}</label><label>SpO₂ (%)<input className={vitalErrors.spo2?'invalid':''} type="text" inputMode="numeric" pattern="[0-9]*" placeholder="1–100" value={form.spo2} onChange={numericChange(setForm,'spo2')}/>{vitalErrors.spo2&&<small className="field-error">{vitalErrors.spo2}</small>}</label><label>Nhịp thở (lần/phút)<input className={vitalErrors.respiratoryRate?'invalid':''} type="text" inputMode="numeric" pattern="[0-9]*" placeholder="1–50" value={form.respiratoryRate} onChange={numericChange(setForm,'respiratoryRate')}/>{vitalErrors.respiratoryRate&&<small className="field-error">{vitalErrors.respiratoryRate}</small>}</label>{!editingId&&glucoseSchedule.some(x=>String(x.residentId)===String(sel?.residentId)&&!x.enabled)&&canUpdate&&<button type="button" className="secondary" onClick={()=>toggleGlucoseSchedule(sel.residentId,true)}>+ Theo dõi đường huyết hằng tuần</button>}<label>Đường huyết (mg/dL)<input className={vitalErrors.bloodGlucose?'invalid':''} type="text" inputMode="decimal" placeholder="VD: 168" value={form.bloodGlucose} onChange={numericChange(setForm,'bloodGlucose',{decimal:true,maxDecimals:1})}/>{vitalErrors.bloodGlucose&&<small className="field-error">{vitalErrors.bloodGlucose}</small>}</label></div><div className={`insulin-vitals-box ${form.insulinGiven?'active':''}`}><label className="check insulin-check"><input type="checkbox" checked={form.insulinGiven} onChange={e=>{const checked=e.target.checked;setErr('');setForm({...form,insulinGiven:checked,insulinOrderId:'',insulinDose:checked?form.insulinDose:''})}}/> Tiêm insulin</label>{form.insulinGiven&&<div className="insulin-inline-grid"><label>Liều insulin đã tiêm (IU) *<input autoFocus type="text" inputMode="decimal" placeholder="VD: 8" value={form.insulinDose} onChange={numericChange(setForm,'insulinDose',{decimal:true,maxDecimals:2})}/><small className="field-help">Insulin được ghi độc lập tại đây, không liên kết với phần Y khoa/y lệnh.</small></label></div>}</div><small className="field-help">Không đo thì để trống. Có thể ghi đường huyết và tiêm insulin ngay trong Nhập nhanh.</small></fieldset>
           {vitalAlerts.length>0&&<div className={`clinical-alert ${redAlerts.length?'RED':'YELLOW'}`}><div><b>{redAlerts.length?'CẢNH BÁO ĐỎ – CẦN XỬ LÝ NGAY':'CẢNH BÁO VÀNG – CẦN THEO DÕI'}</b><span>{vitalAlerts.map(x=>x.message).join(' • ')}</span></div>{redAlerts.length>0&&<div className="urgent-fields simplified"><label>Triệu chứng kèm theo (nếu có)<textarea placeholder="Ví dụ: khó thở, chóng mặt, lơ mơ..." value={form.urgentSymptoms} onChange={e=>setForm({...form,urgentSymptoms:e.target.value})}/></label><small className="urgent-help">Hành động xử trí chỉ nhập một lần ở ô “Xử lý / hành động đã thực hiện” phía trên.</small></div>}</div>}
           {form.entryMode==='FULL'&&<fieldset className="vitals-fieldset"><legend>Tiêu / tiểu</legend><div className="form-grid entry-grid"><label>Tiêu<select value={form.bowelStatus} onChange={e=>setForm({...form,bowelStatus:e.target.value})}><option value="NORMAL">Bình thường</option><option value="CONSTIPATION">Táo bón</option><option value="DIARRHEA">Tiêu chảy</option><option value="OTHER">Khác</option></select></label><label>Tiểu<select value={form.urineStatus} onChange={e=>setForm({...form,urineStatus:e.target.value,urineDetail:e.target.value==='OTHER'?form.urineDetail:''})}>{urineStatuses.map(x=><option value={x[0]} key={x[0]}>{x[1]}</option>)}</select></label></div>{form.urineStatus==='OTHER'&&<label>Mô tả tình trạng tiểu *<textarea value={form.urineDetail} onChange={e=>setForm({...form,urineDetail:e.target.value})}/></label>}<label>Ghi chú tiêu / tiểu<textarea value={form.note} onChange={e=>setForm({...form,note:e.target.value})}/></label><div className="resident-timeline"><h3>Lịch sử tiêu/tiểu trong ca ({residentToilets.length})</h3>{residentToilets.slice(0,6).map(x=><div className="timeline-item" key={x.id}><div className="timeline-item-head"><small>{new Date(x.createdAt).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}</small><span className="timeline-actions"><button type="button" className="secondary compact-button" disabled={!canUpdate} onClick={()=>editToileting(x)}>Sửa</button>{isAdmin&&<button type="button" className="danger compact-button" onClick={()=>delToileting(x)}>Xóa</button>}</span></div><p>Tiêu: {displayLabel('bowel',x.bowelStatus)} • Tiểu: {displayLabel('urine',x.urineStatus)}</p>{x.urineDetail&&<small>Mô tả tiểu: {x.urineDetail}</small>}{x.note&&<small>{x.note}</small>}</div>)}</div></fieldset>}
@@ -559,9 +594,10 @@ export default function ShiftDetail(){
     {resolveTarget&&<div className="modal review-modal"><div className="modal-card resolve-card"><div className="modal-head"><div><h2>Cập nhật xử lý — {resolveTarget.residentName}</h2><p>Nhập nội dung đã xử lý. Hệ thống tự lưu người và thời gian xác nhận.</p></div><button className="secondary" disabled={resolveBusy} onClick={()=>setResolveTarget(null)}>Đóng</button></div><div className={`clinical-alert ${resolveTarget.attentionLevel}`}><b>{resolveTarget.attentionLevel==='RED'?'CẢNH BÁO ĐỎ':resolveTarget.attentionLevel==='YELLOW'?'CẢNH BÁO VÀNG':'VIỆC BÀN GIAO'}</b><span>{resolveTarget.content}</span></div>{resolveError&&<div className="error" role="alert">{resolveError}</div>}<label>Đã xử lý gì? *<textarea maxLength={2000} autoFocus placeholder="Ví dụ: Đã đo lại, chỉ số ổn định; tiếp tục theo dõi." value={resolveNote} onChange={e=>setResolveNote(e.target.value)}/></label><div className="actions"><button disabled={resolveBusy||!resolveNote.trim()} onClick={resolveChange}>{resolveBusy?'Đang lưu…':'Xác nhận đã xử lý'}</button><button className="secondary" disabled={resolveBusy} onClick={()=>setResolveTarget(null)}>Quay lại</button></div></div></div>}
 
 
+    {textReview&&<div className="modal review-modal"><div className="modal-card wide voice-review-modal"><div className="modal-head"><h2>✨ Kiểm tra câu từ đề xuất</h2><button type="button" className="secondary" onClick={()=>setTextReview(null)}>Đóng</button></div><div className="modal-body"><p><b>Bản gốc:</b> {textReview.original}</p><label>Bản đề xuất<textarea maxLength={2000} value={textReview.cleaned} onChange={e=>setTextReview({...textReview,cleaned:e.target.value})}/></label><small>{textReview.warning||('Chế độ: '+textReview.mode)} • Kiểm tra nội dung trước khi áp dụng.</small></div><div className="modal-footer"><button type="button" onClick={()=>{setForm(current=>({...current,[textReview.field]:textReview.cleaned}));setTextReview(null)}}>Áp dụng vào form</button><button type="button" className="secondary" onClick={()=>setTextReview(null)}>Giữ bản gốc</button></div></div></div>}
     {voiceReview&&<div className="modal review-modal"><div className="modal-card wide voice-review-modal"><div className="modal-head"><div><h2>Kiểm tra nội dung giọng nói</h2><p>AI chỉ làm sạch câu chữ; số liệu luôn cần người dùng kiểm tra trước khi áp dụng.</p></div><button type="button" className="secondary" onClick={discardVoice}>Đóng</button></div>
       <div className="modal-body voice-review-body">
-        <div className="voice-compare"><div className="voice-transcript"><b>Bản nhận dạng gốc</b><p>“{voiceReview.transcript}”</p><small>Độ tin cậy ước tính: {Math.round((voiceReview.confidence||0)*100)}%</small><button type="button" className="secondary" onClick={()=>chooseVoiceText(voiceReview.transcript)}>Dùng bản gốc</button></div><div className="voice-transcript cleaned"><b>Bản làm sạch đề xuất</b>{voiceReview.cleaning?<p>Đang kiểm tra câu chữ…</p>:<p>“{voiceReview.cleanedText||voiceReview.transcript}”</p>}{voiceReview.cleanWarning&&<small>{voiceReview.cleanWarning}</small>}<button type="button" disabled={voiceReview.cleaning} onClick={()=>chooseVoiceText(voiceReview.cleanedText||voiceReview.transcript)}>Dùng bản làm sạch</button></div></div>
+        <div className="voice-compare"><div className="voice-transcript"><b>Bản nhận dạng gốc</b><p>“{voiceReview.transcript}”</p><small>{voiceReview.source==='external-stt'?'Bản chép lời STT • cần kiểm tra':'Độ tin cậy ước tính: '+Math.round((voiceReview.confidence||0)*100)+'%'}</small><button type="button" className="secondary" onClick={()=>chooseVoiceText(voiceReview.transcript)}>Dùng bản gốc</button></div><div className="voice-transcript cleaned"><b>Bản làm sạch đề xuất</b>{voiceReview.cleaning?<p>Đang kiểm tra câu chữ…</p>:<p>“{voiceReview.cleanedText||voiceReview.transcript}”</p>}{voiceReview.cleanWarning&&<small>{voiceReview.cleanWarning}</small>}<button type="button" disabled={voiceReview.cleaning} onClick={()=>chooseVoiceText(voiceReview.cleanedText||voiceReview.transcript)}>Dùng bản làm sạch</button></div></div>
         <label>Nội dung sẽ đưa vào form<textarea className="chosen-transcript" value={voiceReview.chosenText||voiceReview.transcript} onChange={e=>chooseVoiceText(e.target.value)}/><small className="field-help">Có thể sửa trực tiếp tại đây. Sau khi áp dụng, bạn vẫn còn bước “Kiểm tra trước khi lưu”.</small></label>
         <div className="form-grid voice-review-grid"><label>Mạch<input type="text" inputMode="numeric" pattern="[0-9]*" value={voiceReview.parsed.pulse} onChange={e=>setVoiceReview({...voiceReview,parsed:{...voiceReview.parsed,pulse:sanitizeNumericInput(e.target.value)}})}/></label><label>Nhiệt độ<input type="text" inputMode="decimal" value={voiceReview.parsed.temperature} onChange={e=>setVoiceReview({...voiceReview,parsed:{...voiceReview.parsed,temperature:sanitizeNumericInput(e.target.value,{decimal:true,maxDecimals:1})}})}/></label><label>HA tâm thu<input type="text" inputMode="numeric" pattern="[0-9]*" value={voiceReview.parsed.bpSys} onChange={e=>setVoiceReview({...voiceReview,parsed:{...voiceReview.parsed,bpSys:sanitizeNumericInput(e.target.value)}})}/></label><label>HA tâm trương<input type="text" inputMode="numeric" pattern="[0-9]*" value={voiceReview.parsed.bpDia} onChange={e=>setVoiceReview({...voiceReview,parsed:{...voiceReview.parsed,bpDia:sanitizeNumericInput(e.target.value)}})}/></label><label>SpO₂<input type="text" inputMode="numeric" pattern="[0-9]*" value={voiceReview.parsed.spo2} onChange={e=>setVoiceReview({...voiceReview,parsed:{...voiceReview.parsed,spo2:sanitizeNumericInput(e.target.value)}})}/></label><label>Nhịp thở<input type="text" inputMode="numeric" pattern="[0-9]*" value={voiceReview.parsed.respiratoryRate} onChange={e=>setVoiceReview({...voiceReview,parsed:{...voiceReview.parsed,respiratoryRate:sanitizeNumericInput(e.target.value)}})}/></label></div>
       </div>

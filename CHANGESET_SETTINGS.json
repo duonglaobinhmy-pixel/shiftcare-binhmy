@@ -1,0 +1,32 @@
+{
+  "base": "shiftcare-binhmy-main(6).zip",
+  "changed_or_new": [
+    ".gitignore",
+    "CHANGESET_SETTINGS.json",
+    "HANDOVER_SETTINGS_V12.md",
+    "client/public/sw.js",
+    "client/src/components/AIChat.jsx",
+    "client/src/components/Layout.jsx",
+    "client/src/main.jsx",
+    "client/src/pages/ShiftDetail.jsx",
+    "client/src/pages/System.jsx",
+    "client/src/pages/TechnicalReports.jsx",
+    "client/src/services/api.js",
+    "client/src/styles/settings.css",
+    "client/src/utils/voice-recording.js",
+    "server/.env.example",
+    "server/src/app.js",
+    "server/src/routes/ai.routes.js",
+    "server/src/routes/bcare.routes.js",
+    "server/src/routes/settings.routes.js",
+    "server/src/services/ai.service.js",
+    "server/src/services/bcare-legacy.service.js",
+    "server/src/services/bcare.service.js",
+    "server/src/services/settings.service.js",
+    "server/test/settings-http.test.js",
+    "server/test/settings.test.js"
+  ],
+  "deleted": [],
+  "requires_db_migration": false,
+  "requires_service_restart": true
+}

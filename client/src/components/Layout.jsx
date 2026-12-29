@@ -7,21 +7,22 @@ import AlertBell from './AlertBell';
 import AIChat from './AIChat';
 
 const MENU_ITEMS=[
-  {to:'/',label:'Tổng quan',permission:'DASHBOARD.VIEW',icon:'⌂',end:true},
-  {to:'/shifts',label:'Ca chăm sóc',permission:'SHIFT.VIEW',icon:'◷'},
-  {to:'/shift-history',label:'Báo cáo từng ca',permission:'SHIFT.VIEW',icon:'▤'},
+  {to:'/',label:'Tổng quan',permission:'DASHBOARD.VIEW',icon:'🏡',end:true},
+  {to:'/shifts',label:'Ca chăm sóc',permission:'SHIFT.VIEW',icon:'🩺'},
+  {to:'/shift-history',label:'Báo cáo từng ca',permission:'SHIFT.VIEW',icon:'📋'},
   // {to:'/residents',label:'Nhập nhanh NCT',permission:'CARE.VIEW',icon:'+'},
-  {to:'/reports',label:'Báo cáo biến động',permission:'REPORT.VIEW',icon:'▤',end:true},
-  {to:'/reports/staff',label:'Báo cáo ca nhân viên',permission:'REPORT.VIEW',icon:'♙'},
-  {to:'/cskh',label:'Chăm sóc khách hàng',permission:'CSKH.VIEW',icon:'♡'},
-  {to:'/users',label:'Tài khoản & nhân sự',permission:'USER.VIEW',icon:'♟'},
-  // {to:'/system',label:'Kết nối BCARE',permission:'SYSTEM.VIEW',icon:'↔'}
+  {to:'/reports',label:'Báo cáo biến động',permission:'REPORT.VIEW',icon:'📋',end:true},
+  {to:'/reports/staff',label:'Báo cáo ca nhân viên',permission:'REPORT.VIEW',icon:'👥'},
+  {to:'/cskh',label:'Chăm sóc khách hàng',permission:'CSKH.VIEW',icon:'💚'},
+  {to:'/users',label:'Tài khoản & nhân sự',permission:'USER.VIEW',icon:'🪪'},
+  {to:'/system',label:'Cài đặt hệ thống',permission:'SYSTEM.VIEW',icon:'⚙️',adminOnly:true},
+  {to:'/technical-reports',label:'Báo cáo kỹ thuật',permission:'SYSTEM.VIEW',icon:'📊',adminOnly:true}
 ];
 
 export default function Layout(){
   const {user,logout,can}=useAuth();
   const [collapsed,setCollapsed]=useState(()=>{try{return window.matchMedia?.('(max-width: 900px)')?.matches||localStorage.getItem('shiftcare_sidebar_collapsed')==='1'}catch{return false}});
-  const visibleMenus=useMemo(()=>MENU_ITEMS.filter(item=>!(user?.role==='CSKH'&&item.to==='/cskh')&&can(item.permission)).map(item=>user?.role==='CSKH'&&item.to==='/users'?{...item,label:'Nhân sự cơ sở'}:item),[can,user?.role]);
+  const visibleMenus=useMemo(()=>MENU_ITEMS.filter(item=>!(user?.role==='CSKH'&&item.to==='/cskh')&&(!item.adminOnly||user?.role==='ADMIN')&&can(item.permission)).map(item=>user?.role==='CSKH'&&item.to==='/users'?{...item,label:'Nhân sự cơ sở'}:item),[can,user?.role]);
   useEffect(()=>{try{localStorage.setItem('shiftcare_sidebar_collapsed',collapsed?'1':'0')}catch{}},[collapsed]);
   useEffect(()=>{
     const media=window.matchMedia?.('(max-width: 900px)');

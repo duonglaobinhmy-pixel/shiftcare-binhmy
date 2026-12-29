@@ -6,7 +6,7 @@ import { CARE_BRANCHES } from '../config/branches.js';
 const router = Router();
 router.use(authenticate);
 
-router.get('/diagnostics', allowRoles('ADMIN', 'BRANCH_DIRECTOR'), async (_req, res) => {
+router.get('/diagnostics', allowRoles('ADMIN'), async (_req, res) => {
   res.json(await diagnostics());
 });
 

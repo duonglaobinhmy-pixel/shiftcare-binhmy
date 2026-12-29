@@ -33,6 +33,7 @@ async function request(path,options={}){
 async function writeWithQueue(kind,path,body,opts={}){try{return await request(path,{method:'POST',body})}catch(e){if(!opts.skipQueue&&!navigator.onLine){addOutbox({kind,payload:body});return{success:true,queued:true,data:{offline:true}}}throw e}}
 const rangeQs=(from='',to='',extra={})=>{const q=new URLSearchParams();if(from)q.set('from',from);if(to)q.set('to',to);Object.entries(extra||{}).forEach(([k,v])=>{if(v)q.set(k,v)});return q.toString()?`?${q}`:''};
 export const api={
+ settings:()=>request('/settings'),saveSettings:values=>request('/settings',{method:'PUT',body:{values}}),testSettings:type=>request('/settings/test/'+type,{method:'POST',body:{}}),technicalReport:()=>request('/settings/report'),
  login:(body)=>request('/auth/login',{method:'POST',body}),me:()=>request('/auth/me'),
  repairUnconfirmedShift:(id)=>request(`/shifts/${encodeURIComponent(id)}/repair-unconfirmed`,{method:'POST',body:{}}),
  shiftHistory:(filters={})=>request(`/shift-history?${new URLSearchParams(filters)}`),shiftHistoryDetail:(id)=>request(`/shift-history/${encodeURIComponent(id)}`),residentShiftHistory:(shiftId,residentId)=>request(`/shift-history/${encodeURIComponent(shiftId)}/resident/${encodeURIComponent(residentId)}`),

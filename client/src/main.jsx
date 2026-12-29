@@ -21,6 +21,7 @@ import ResidentReportDetail from './pages/ResidentReportDetail';
 import Audit from './pages/Audit';
 import Users from './pages/Users';
 import System from './pages/System';
+import TechnicalReports from './pages/TechnicalReports';
 import Forbidden from './pages/Forbidden';
 import './styles/app.css';
 
@@ -70,7 +71,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="reports/resident/:residentId" element={<ProtectedRoute roles={['ADMIN','BRANCH_DIRECTOR','CSKH']} permission="REPORT.VIEW"><ResidentReportDetail/></ProtectedRoute>}/>
             <Route path="audit" element={<ProtectedRoute roles={['ADMIN','BRANCH_DIRECTOR']}><Audit/></ProtectedRoute>}/>
             <Route path="users" element={<ProtectedRoute roles={['ADMIN','BRANCH_DIRECTOR','CSKH']} permission="USER.VIEW"><Users/></ProtectedRoute>}/>
-            <Route path="system" element={<ProtectedRoute roles={['ADMIN','BRANCH_DIRECTOR']}><System/></ProtectedRoute>}/>
+            <Route path="system" element={<ProtectedRoute roles={['ADMIN']}><System/></ProtectedRoute>}/>
+            <Route path="technical-reports" element={<ProtectedRoute roles={['ADMIN']}><TechnicalReports/></ProtectedRoute>}/>
           </Route>
         </Routes>
       </AuthProvider>
