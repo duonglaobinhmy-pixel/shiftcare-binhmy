@@ -1,3 +1,4 @@
+import ResidentAvatar from '../components/ResidentAvatar';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../services/api';
@@ -30,7 +31,7 @@ export default function ShiftEntryPicker(){
     <div className="entry-picker-grid">{residents.map(row=>{
       const count=(data.changes||[]).filter(item=>String(item.residentId)===String(row.residentId)).length;
       return <button type="button" className="entry-picker-card" key={row.id||row.residentId} onClick={()=>navigate(`/shifts/${id}/entry/${encodeURIComponent(row.residentId)}?mode=quick`)}>
-        <span className="avatar">{row.image?<img src={row.image} alt=""/>:row.fullName?.slice(0,1)}</span>
+        <ResidentAvatar name={row.fullName} image={row.image} size="roster"/>
         <span><b>{row.fullName}</b><small>{row.code||'Chưa có mã'} • {row.areaName} • {row.roomName} • {row.bedName}</small></span>
         <span className="entry-picker-count">{count} lượt<br/><strong>Ghi nhận →</strong></span>
       </button>;

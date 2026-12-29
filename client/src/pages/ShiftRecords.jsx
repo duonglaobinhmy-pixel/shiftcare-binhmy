@@ -1,3 +1,4 @@
+import ResidentAvatar from '../components/ResidentAvatar';
 import { CareRecordCard, CareRecordDrawer } from '../components/CareRecordView';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -30,8 +31,8 @@ export default function ShiftRecords(){
     {!data&&!error&&<div className="page-loading">Đang tải ghi nhận…</div>}
     {data&&(['roster','residents'].includes(filter)?<div className="cards">{residents.map(r=>{
       const count=(data.changes||[]).filter(x=>String(x.residentId)===String(r.residentId)).length;
-      return <div key={r.id||r.residentId} className="log-card"><div><b>{r.fullName}</b><p>{r.areaName} · {r.roomName} · {r.bedName}</p><small>{count} lượt ghi nhận</small></div><Link to={`/shifts/${id}/entry/${encodeURIComponent(r.residentId)}?mode=quick`}>Xem / ghi nhận →</Link></div>})}</div>:<div className="sc-care-list">{rows.map(x=><CareRecordCard key={x.id} row={x} carried={x.shiftId!==id} onOpen={setSelected}/>)}</div>)}
-    {selected&&data&&<CareRecordDrawer row={selected} carried={selected.shiftId!==id} onClose={()=>setSelected(null)}>
+      return <div key={r.id||r.residentId} className="log-card sc-roster-card"><ResidentAvatar name={r.fullName} image={r.image} size="roster"/><div><b>{r.fullName}</b><p>{r.areaName} · {r.roomName} · {r.bedName}</p><small>{count} lượt ghi nhận</small></div><Link to={`/shifts/${id}/entry/${encodeURIComponent(r.residentId)}?mode=quick`}>Xem / ghi nhận →</Link></div>})}</div>:<div className="sc-care-list">{rows.map(x=><CareRecordCard key={x.id} row={x} roster={data.residents} carried={x.shiftId!==id} onOpen={setSelected}/>)}</div>)}
+    {selected&&data&&<CareRecordDrawer row={selected} roster={data.residents} carried={selected.shiftId!==id} onClose={()=>setSelected(null)}>
       <Link className="button-link" to={`/shifts/${id}/entry/${encodeURIComponent(selected.residentId)}?mode=quick`}>Xem NCT</Link>
       {selected.shiftId===id&&can('CARE.UPDATE')&&data.shift?.status==='OPEN'&&<Link className="button-link secondary" to={`/shifts/${id}/entry/${encodeURIComponent(selected.residentId)}?mode=full&edit=${encodeURIComponent(selected.id)}&returnTo=${encodeURIComponent(filter)}`}>Sửa ghi nhận</Link>}
     </CareRecordDrawer>}

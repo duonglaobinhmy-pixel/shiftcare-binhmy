@@ -38,10 +38,12 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
       }catch(e){if(e.code==='ERR_ASSERTION')throw e}
       await new Promise(resolve=>setTimeout(resolve,100));
     }
-    assert.equal(ready?.release,'shiftcare-v12-ipad-settings-r2',logs);
+    assert.equal(ready?.release,'shiftcare-v12-ipad-settings-r3',logs);
     assert.equal(ready?.features?.settings,true);
     assert.equal((await fetch(base+'/api/health')).status,200);
-    assert.equal((await fetch(base+'/api/settings')).status,401);
+    const unauth=await fetch(base+'/api/settings');
+    assert.equal(unauth.status,401);
+    assert.equal(unauth.headers.get('X-ShiftCare-Settings'),'v12-r3');
     assert.equal((await fetch(base+'/api/settings/report')).status,401);
     for(const user of users){
       const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:user.username,password:'temporary-fixture-secret'})});
@@ -50,6 +52,17 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
       for(const endpoint of ['/api/settings','/api/settings/report']){
         const response=await fetch(base+endpoint,{headers:{Authorization:'Bearer '+token}});
         assert.equal(response.status,user.role==='ADMIN'?200:403);
+        assert.equal(response.headers.get('X-ShiftCare-Settings'),'v12-r3');
+        if(endpoint==='/api/settings'&&user.role==='ADMIN'){
+          const snapshot=await response.json();
+          assert.equal(snapshot.data.writable,true);
+          const saved=await fetch(base+endpoint,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({values:{GEMINI_API_KEY:'synthetic-test-key',GEMINI_MODEL:'test-model'}})});
+          assert.equal(saved.status,200);
+          const payload=await saved.json();
+          assert.deepEqual(payload.data.values.GEMINI_API_KEY,{configured:true});
+          assert.equal(payload.data.values.GEMINI_MODEL,'test-model');
+          assert(!JSON.stringify(payload).includes('synthetic-test-key'));
+        }
       }
     }
   } finally {

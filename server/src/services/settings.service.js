@@ -42,7 +42,8 @@ export function loadSettings(){
 export function settingsView(){
   const values={};
   for(const k of fields)values[k]=secretFields.has(k)?{configured:!!process.env[k]}:String(process.env[k]??'');
-  return {values,source:'BCARE_LEGACY',direction:'READ_ONLY',newIntegrationEnabled:false,allowedStt:[...allowedStt],warning:loadError?'Không đọc được Settings đã mã hóa; đang dùng cấu hình môi trường. Liên hệ quản trị kỹ thuật.':''};
+  const keyAvailable=(process.env.SETTINGS_ENCRYPTION_KEY||process.env.JWT_SECRET||'').length>=32;
+  return {values,writable:!loadError&&keyAvailable,source:'BCARE_LEGACY',direction:'READ_ONLY',newIntegrationEnabled:false,allowedStt:[...allowedStt],warning:loadError?'Không đọc được Settings đã mã hóa; đang dùng cấu hình môi trường. Liên hệ quản trị kỹ thuật.':!keyAvailable?'Thiếu khóa mã hóa Settings hợp lệ trên máy chủ. Chưa thể lưu.':''};
 }
 export function updateSettings(input){
   if(loadError)throw new Error('Không thể lưu: cần khôi phục khóa mã hóa hoặc file Settings.');

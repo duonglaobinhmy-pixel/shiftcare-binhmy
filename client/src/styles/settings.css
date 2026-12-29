@@ -18,3 +18,23 @@
 .sc-settings .table-wrap{overflow:auto}
 .sidebar-nav-icon{font-size:18px!important;line-height:1.2}
 @media(max-width:700px){.sc-setting-grid,.sc-metrics{grid-template-columns:1fr}.sc-setting-panel{padding:15px}}
+/* R3: render every configuration form even when GET settings fails. */
+.sc-settings .page-head h1,.sc-admin-tag,.sc-setting-tabs button,.sc-setting-actions button,.sc-settings-connection button{display:flex;align-items:center;gap:8px}
+.sc-settings-connection{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px;border:1px solid #ead8c1;border-radius:14px;background:#fff8eb;color:#85571f}
+.sc-settings-connection.online{background:#edf7ef;color:#286447;border-color:#d5e7d9}
+.sc-settings-connection>div{display:flex;align-items:center;gap:10px}
+.sc-settings-connection strong,.sc-settings-connection small{display:block}
+.sc-settings-connection small{font-size:12px;margin-top:4px}
+.sc-setting-title{display:flex;align-items:center;gap:13px}
+.sc-setting-title h2,.sc-setting-title p{margin:0}
+.sc-setting-title p{margin-top:5px;color:#567168}
+.sc-setting-title .sc-setting-icon{width:52px;height:52px}
+.sc-setting-wide{grid-column:1/-1}
+.sc-secret-wrap{display:flex;gap:7px;align-items:center}
+.sc-secret-wrap input{flex:1}
+.sc-secret-wrap button{min-height:45px;min-width:44px;display:grid;place-items:center;flex:none}
+.sc-setting-grid label small{font-size:12px;color:#60776d;font-weight:400}
+.sc-settings button:disabled{cursor:not-allowed;opacity:.55}
+.sc-setting-grid input,.sc-setting-grid select{min-height:46px}
+.sc-setting-actions button{min-height:44px}
+@media(max-width:560px){.sc-settings-connection{align-items:flex-start;flex-wrap:wrap}.sc-setting-tabs button{font-size:13px;padding:10px}.sc-setting-grid{gap:13px}}

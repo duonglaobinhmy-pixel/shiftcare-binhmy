@@ -16,3 +16,22 @@ test('vital values are shown as stored, images reject unsupported schemes',()=>{
   assert.equal(safeRecordImage('javascript:alert(1)'),'');
   assert.equal(safeRecordImage('/api/media/image'),' /api/media/image'.trim());
 });
+
+test('portrait uses recorded resident image or exact resident roster match; priority remains separate',async()=>{
+  const {recordPortrait,recordPriority}=await import('../../client/src/utils/care-record-view.js');
+  const roster=[{residentId:'1',image:'/photo-1.jpg'},{residentId:'2',image:'/photo-2.jpg'}];
+  assert.equal(recordPortrait({residentId:'2'},roster),'/photo-2.jpg');
+  assert.equal(recordPortrait({residentId:'3'},roster),'');
+  assert.equal(recordPortrait({residentId:'2',image:'/snapshot.jpg'},roster),'/snapshot.jpg');
+  assert.equal(recordPortrait({},[{image:'/unknown.jpg'}]),'');
+  assert.equal(recordPriority({priority:'HIGH'}).label,'Ưu tiên cao');
+  assert.equal(recordPresentation({priority:'HIGH',category:'HEALTH'}).tone,'neutral');
+  assert.equal(recordPriority({}),null);
+});
+
+test('only recorded alert changes title and icon; ordinary vital values do not infer an alert',()=>{
+  const alert=recordPresentation({category:'HEALTH',vitals:{temperature:38.2,alerts:[{field:'temperature',level:'YELLOW'}]}});
+  assert.equal(alert.title,'Cảnh báo nhiệt độ');
+  assert.equal(alert.icon,'temperature');
+  assert.equal(recordPresentation({category:'HEALTH',vitals:{temperature:38.2}}).title,'Sức khỏe');
+});

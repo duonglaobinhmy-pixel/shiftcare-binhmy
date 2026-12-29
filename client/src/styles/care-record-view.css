@@ -50,3 +50,76 @@ button.sc-record-close{background:#eaf2ee;color:#31574c;border:0;border-radius:5
 @media print{button.sc-record-hit{display:flex!important}.sc-record-summary{display:block;overflow:visible}.sc-record-card{break-inside:avoid}.sc-record-arrow,.sc-record-drawer{display:none!important}.shift-observation-scroll,.shift-carry-scroll{max-height:none;overflow:visible}}
 .sc-record-view-toggle{display:flex;justify-content:flex-end;margin:0 0 12px}
 .sc-record-view-toggle button{min-height:44px}
+
+/* R3: friendly, high-contrast vector icons and real resident portraits. */
+.sc-icon{display:inline-block;vertical-align:middle;flex:none;stroke-linecap:round;stroke-linejoin:round}
+.sc-resident-avatar{display:inline-grid;place-items:center;flex:none;width:56px;height:56px;overflow:hidden;border-radius:20px;background:#daeae3;color:#285e4b;font-weight:800;font-size:18px;line-height:1;border:2px solid #fff;box-shadow:0 0 0 1px #d7e5dc}
+.sc-resident-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.sc-avatar-large{width:82px;height:82px;font-size:24px;border-radius:23px}
+.sc-avatar-hero{width:96px;height:96px;font-size:29px;border-radius:25px}
+.sc-avatar-roster{width:66px;height:66px;border-radius:19px;font-size:20px}
+.sc-record-portrait{display:inline-flex;position:relative;flex:none;margin-right:4px;margin-bottom:6px}
+.sc-event-icon,.sc-category-icon,.sc-setting-icon{display:inline-grid;place-items:center;background:#e1f1e9;color:#24674f;border-radius:13px;width:39px;height:39px;flex:none}
+.sc-event-icon{position:absolute;right:-6px;bottom:-5px;border:3px solid white;box-shadow:0 2px 5px #123e3220}
+.sc-event-health,.sc-event-pressure,.sc-event-trend{background:#dfe9fb;color:#315eaa}
+.sc-event-incident,.sc-event-fall{background:#fbe4dc;color:#a94b2e}
+.sc-event-temperature{background:#fbe3e4;color:#ac3f47}
+.sc-event-food{background:#ffedd3;color:#925d13}
+.sc-event-bandage{background:#e9e5fa;color:#6355a6}
+.sc-event-lungs,.sc-event-drop,.sc-event-oxygen{background:#ddf1f6;color:#246c80}
+.sc-event-heart{background:#dfefe7;color:#2b7656}
+.sc-record-card{border-left-width:4px;border-radius:18px}
+button.sc-record-hit{padding:20px;gap:17px;align-items:flex-start}
+.sc-record-copy{gap:7px}
+.sc-record-top strong{font-size:20px;font-weight:800}
+.sc-record-priority{padding:4px 9px;border-radius:8px;font-weight:700;font-size:12px;line-height:1.5;white-space:normal}
+.sc-priority-red{background:#fce9e9;color:#a52d35}.sc-priority-amber{background:#fff2d8;color:#875814}.sc-priority-blue{background:#e6edf9;color:#315a98}
+.sc-record-heading{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:#2a6250;font-size:15px}
+.sc-record-status{gap:5px;font-size:12px}
+.sc-record-location,.sc-record-foot{display:flex;gap:6px 14px;flex-wrap:wrap;color:#557067;font-size:13px}
+.sc-record-location>span,.sc-record-foot>span{display:inline-flex;align-items:center;gap:5px}
+.sc-record-summary{font-size:16px;font-weight:500;line-height:1.5;margin-top:2px}
+.sc-card-vitals{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0}
+.sc-card-vital{display:flex;gap:6px;align-items:center;padding:6px 9px;background:#f1f6f4;border:1px solid #e1ebe5;border-radius:9px;font-size:12px;color:#355a4d}
+.sc-card-vital b{font-size:13px;color:#183f33}
+.sc-record-intervention{display:flex;align-items:flex-start;gap:7px;color:#355b50;font-size:13px;line-height:1.5}
+.sc-record-intervention>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sc-record-open{display:flex;align-items:center;gap:5px;background:#f0f6f2;color:#285b48;border-radius:10px;padding:9px 11px;font-size:13px;font-weight:700;align-self:center;flex:none;min-height:44px}
+.sc-record-person{display:flex;align-items:center;gap:18px;padding:18px}
+.sc-record-person-info{display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-width:0}
+.sc-record-person-info>strong,.sc-record-person-info>span:not([class]){width:100%}
+.sc-record-note h3,.sc-record-vitals small{display:flex;gap:7px;align-items:center}
+.sc-record-close{display:grid;place-items:center}
+.sc-entry-person{display:flex;align-items:center;gap:16px;min-width:0}
+.sc-entry-person h2{margin:0 0 8px}
+.sc-entry-person p{margin:0}
+.sc-entry-categories{gap:9px!important}
+.sc-entry-categories .sc-category-choice{display:flex;align-items:center;gap:10px;padding:10px;background:white;border:1px solid #dbe6e0;border-radius:12px;min-height:62px;cursor:pointer}
+.sc-entry-categories .sc-category-choice.is-selected{background:#e7f3eb;border:2px solid #449878;padding:9px}
+.sc-entry-categories .sc-category-choice input{width:20px;height:20px;accent-color:#237457;flex:none}
+.sc-entry-categories .sc-category-choice>span:last-child{min-width:0;overflow-wrap:anywhere}
+.sc-vital-label{display:flex;align-items:center;gap:7px;color:#275d4b}
+.entry-modal .voice-button,.entry-modal button:has(.sc-icon){display:inline-flex;gap:7px;align-items:center;justify-content:center}
+.sc-roster-card{align-items:center}
+.sc-roster-card>div{flex:1}
+.shift-resident-table .resident{align-items:center;gap:12px}
+.app-sidebar .sidebar-nav a{gap:12px;min-height:52px;padding:10px 9px;align-items:center}
+.app-sidebar .sidebar-nav-icon{background:#ffffff16;color:#effff9!important;width:36px!important;height:36px!important;min-width:36px!important;flex:0 0 36px!important;border-radius:11px}
+.app-sidebar .sidebar-nav a.active .sidebar-nav-icon{background:#cceedd;color:#14563e!important}
+.app-sidebar .sidebar-nav-label{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25;font-size:14px}
+.sidebar-collapsed .app-sidebar .sidebar-nav-icon{width:40px!important;height:40px!important;min-width:40px!important;flex:0 0 40px!important}
+@media(max-width:900px){
+  .sc-record-open>span{display:none}.sc-record-open{padding:8px;min-width:36px;justify-content:center}
+  .sc-avatar-large{width:70px;height:70px}.sc-avatar-hero{width:82px;height:82px}
+  .sc-record-top strong{font-size:18px}
+  .sc-entry-categories .sc-category-choice{padding:8px}
+}
+@media(max-width:560px){
+  .sc-avatar-large{width:60px;height:60px;border-radius:17px}.sc-avatar-roster{width:50px;height:50px}.sc-avatar-hero{width:66px;height:66px}
+  .sc-event-icon{width:31px;height:31px;border-radius:11px}.sc-event-icon .sc-icon{width:17px;height:17px}
+  .sc-record-hit{gap:11px!important;padding:12px!important}.sc-record-open{align-self:flex-start;min-width:26px;background:transparent;padding:4px}
+  .sc-record-top strong{font-size:17px}.sc-record-heading{font-size:14px}.sc-record-summary{font-size:14px}
+  .sc-record-person{gap:12px}.sc-entry-person{gap:10px}.sc-entry-person h2{font-size:18px}
+  .sc-record-location,.sc-record-foot{font-size:12px}
+}
+@media print{.sc-record-open{display:none}.sc-record-intervention>span{display:block}}

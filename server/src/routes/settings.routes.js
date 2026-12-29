@@ -7,6 +7,8 @@ import { diagnostics, clearBcareTokenCache } from '../services/bcare.service.js'
 import { resetGeminiBlock, getAIStatus, testGeminiConnection } from '../services/ai.service.js';
 
 const router=Router();
+// Mark responses from this specific router, including auth failures, for deploy checks.
+router.use((_req,res,next)=>{res.set('Cache-Control','no-store');res.set('X-ShiftCare-Settings','v12-r3');next()});
 router.use(authenticate,allowRoles('ADMIN'));
 router.get('/', (_req,res)=>res.json({success:true,data:settingsView()}));
 router.put('/', async(req,res)=>{

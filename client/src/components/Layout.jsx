@@ -1,3 +1,4 @@
+import CareIcon from './CareIcon';
 import { displayLabel } from '../utils/display-labels';
 import { useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
@@ -7,16 +8,16 @@ import AlertBell from './AlertBell';
 import AIChat from './AIChat';
 
 const MENU_ITEMS=[
-  {to:'/',label:'Tổng quan',permission:'DASHBOARD.VIEW',icon:'🏡',end:true},
-  {to:'/shifts',label:'Ca chăm sóc',permission:'SHIFT.VIEW',icon:'🩺'},
-  {to:'/shift-history',label:'Báo cáo từng ca',permission:'SHIFT.VIEW',icon:'📋'},
+  {to:'/',label:'Tổng quan',permission:'DASHBOARD.VIEW',icon:'home',end:true},
+  {to:'/shifts',label:'Ca chăm sóc',permission:'SHIFT.VIEW',icon:'health'},
+  {to:'/shift-history',label:'Báo cáo từng ca',permission:'SHIFT.VIEW',icon:'clipboard'},
   // {to:'/residents',label:'Nhập nhanh NCT',permission:'CARE.VIEW',icon:'+'},
-  {to:'/reports',label:'Báo cáo biến động',permission:'REPORT.VIEW',icon:'📋',end:true},
-  {to:'/reports/staff',label:'Báo cáo ca nhân viên',permission:'REPORT.VIEW',icon:'👥'},
-  {to:'/cskh',label:'Chăm sóc khách hàng',permission:'CSKH.VIEW',icon:'💚'},
-  {to:'/users',label:'Tài khoản & nhân sự',permission:'USER.VIEW',icon:'🪪'},
-  {to:'/system',label:'Cài đặt hệ thống',permission:'SYSTEM.VIEW',icon:'⚙️',adminOnly:true},
-  {to:'/technical-reports',label:'Báo cáo kỹ thuật',permission:'SYSTEM.VIEW',icon:'📊',adminOnly:true}
+  {to:'/reports',label:'Báo cáo biến động',permission:'REPORT.VIEW',icon:'trend',end:true},
+  {to:'/reports/staff',label:'Báo cáo ca nhân viên',permission:'REPORT.VIEW',icon:'people'},
+  {to:'/cskh',label:'Chăm sóc khách hàng',permission:'CSKH.VIEW',icon:'heart'},
+  {to:'/users',label:'Tài khoản & nhân sự',permission:'USER.VIEW',icon:'id'},
+  {to:'/system',label:'Cài đặt hệ thống',permission:'SYSTEM.VIEW',icon:'settings',adminOnly:true},
+  {to:'/technical-reports',label:'Báo cáo kỹ thuật',permission:'SYSTEM.VIEW',icon:'chart',adminOnly:true}
 ];
 
 export default function Layout(){
@@ -36,14 +37,14 @@ export default function Layout(){
 
   return <div className={`app-shell ${collapsed?'sidebar-collapsed':''}`}>
     <aside className="app-sidebar">
-      <button type="button" className="sidebar-edge-toggle" onClick={()=>setCollapsed(v=>!v)} title={collapsed?'Mở rộng trình đơn':'Thu gọn trình đơn'} aria-label={collapsed?'Mở rộng trình đơn':'Thu gọn trình đơn'}>{collapsed?'›':'‹'}</button>
+      <button type="button" className="sidebar-edge-toggle" onClick={()=>setCollapsed(v=>!v)} title={collapsed?'Mở rộng trình đơn':'Thu gọn trình đơn'} aria-label={collapsed?'Mở rộng trình đơn':'Thu gọn trình đơn'}><CareIcon name={collapsed?'arrow':'back'}/></button>
       <div className="sidebar-brand">
         <img src="/logo-binhmy.jpg" alt="Bình Mỹ Care" className="sidebar-logo"/>
         {!collapsed&&<div className="sidebar-brand-text"><strong>BÌNH MỸ CARE</strong><span>Chăm Sóc Thông Minh • v12</span></div>}
       </div>
       <nav className="sidebar-nav">
         {visibleMenus.map(item=><NavLink key={item.to} to={item.to} end={item.end} title={collapsed?item.label:undefined} onClick={closeMobileMenu} className={({isActive})=>isActive?'active':''}>
-          <span className="sidebar-nav-icon" aria-hidden="true">{item.icon}</span>
+          <span className="sidebar-nav-icon" aria-hidden="true"><CareIcon name={item.icon} size={23}/></span>
           {!collapsed&&<span className="sidebar-nav-label">{item.label}</span>}
         </NavLink>)}
       </nav>
@@ -53,12 +54,12 @@ export default function Layout(){
           <button type="button" className="sidebar-logout" onClick={logout}>Đăng xuất</button>
         </>:<>
           <div className="sidebar-user-avatar" title={user?.fullName||user?.username||'Người dùng'}>{String(user?.fullName||user?.username||'U').trim().charAt(0).toUpperCase()}</div>
-          <button type="button" className="sidebar-logout-compact" onClick={logout} title="Đăng xuất">↪</button>
+          <button type="button" className="sidebar-logout-compact" onClick={logout} title="Đăng xuất" aria-label="Đăng xuất"><CareIcon name="logout"/></button>
         </>}
       </div>
     </aside>
     <main className="app-main">
-      <header className="app-topbar"><button type="button" className="mobile-menu-toggle" onClick={()=>setCollapsed(v=>!v)}>☰</button><div className="app-topbar-right"><PWAStatus/><AlertBell/></div></header>
+      <header className="app-topbar"><button type="button" className="mobile-menu-toggle" onClick={()=>setCollapsed(v=>!v)} aria-label="Trình đơn"><CareIcon name="menu"/></button><div className="app-topbar-right"><PWAStatus/><AlertBell/></div></header>
       <div className="app-content-scroll"><Outlet/></div>
     </main>
     <AIChat/>
