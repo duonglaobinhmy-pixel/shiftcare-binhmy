@@ -3,14 +3,40 @@ const temp=await fs.mkdtemp(path.join(os.tmpdir(),'three-fixes-'));process.env.S
 const {default:core}=await import('../src/routes/core.routes.js');const {saveUsers,updateStore,getStore}=await import('../src/services/store.service.js');const {signUser}=await import('../src/middleware/auth.js');const {CARE_BRANCHES}=await import('../src/config/branches.js');
 const branch=CARE_BRANCHES[0].id,admin={id:'a',role:'ADMIN',active:true},care={id:'c',role:'CARE_SHARED',branchId:branch,fullName:'Care',active:true},director={id:'d',role:'BRANCH_DIRECTOR',branchId:branch,active:true},other={...director,id:'o',branchId:CARE_BRANCHES[1].id},cskh={id:'cs',role:'CSKH',branchId:branch,active:true};await saveUsers([admin,care,director,other,cskh]);
 await updateStore(s=>{s.shifts=[];s.shiftResidents=[];s.changeLogs=[];s.toiletingLogs=[];s.handovers=[];s.auditLogs=[];s.staffMembers=['p1','p2'].map(id=>({id,employeeCode:id,fullName:id,branchId:branch,active:true}));});
-const nativeFetch=global.fetch;let pages=[],failed=false,onFetch=null,requests=0;
-global.fetch=async(url,options)=>{if(!String(url).startsWith('http://bcare.test'))return nativeFetch(url,options);if(String(url).includes('authenticate/login'))return new Response(JSON.stringify({token:'test'}));requests++;if(onFetch){const f=onFetch;onFetch=null;await f();}if(failed)return new Response('Unavailable',{status:503});const b=JSON.parse(options.body);return new Response(JSON.stringify({data:{items:pages[b.pageIndex-1]||[],totalPage:pages.length||1}}));};
+const nativeFetch=global.fetch;let pages=[],failed=false,onFetch=null,requests=0,requestedPages=[];
+global.fetch=async(url,options)=>{if(!String(url).startsWith('http://bcare.test'))return nativeFetch(url,options);if(String(url).includes('authenticate/login'))return new Response(JSON.stringify({token:'test'}));requests++;if(onFetch){const f=onFetch;onFetch=null;await f();}if(failed)return new Response('Unavailable',{status:503});const b=JSON.parse(options.body);requestedPages.push(b.pageIndex);return new Response(JSON.stringify({data:{items:pages[b.pageIndex-1]||[],totalPage:pages.length||1}}));};
 const app=express();app.use(express.json());app.use('/api',core);app.use((e,req,res,next)=>res.status(e.status||500).json({message:e.message}));const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
 const call=async(method,url,body,user=director)=>{const r=await fetch(`http://127.0.0.1:${server.address().port}/api${url}`,{method,headers:{Authorization:`Bearer ${signUser(user)}`,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});return{status:r.status,body:await r.json()}};
 const payload={branchId:branch,shiftDate:'2026-10-16',shiftType:'MORNING',areaId:'area',assignedStaffIds:['p1','p2'],primaryRecorderId:'p1'};const resident=(id,extra={})=>({id,fullName:id,branchId:branch,areaId:'area',roomId:'room',...extra});let id;
 try{
  await test('Failed BCARE create leaves no partial shift/roster',async()=>{failed=true;assert.equal((await call('POST','/shifts',payload)).status,400);assert.equal((await getStore()).shifts.length,0);assert.equal((await getStore()).shiftResidents.length,0);failed=false;});
- await test('Create loads all 21 pages, filters scope/missing area and deduplicates',async()=>{pages=Array.from({length:21},(_,i)=>[resident('r'+i)]);pages[0].push(resident('r0'),resident('wrong',{branchId:other.branchId}),resident('missing',{areaId:null}));requests=0;const result=await call('POST','/shifts',payload);assert.equal(result.status,201);id=result.body.data.id;assert.equal(requests,21);assert.equal(result.body.data.residentCount,21);assert.equal((await getStore()).shifts.length,1);assert.equal((await getStore()).shiftResidents.length,21);});
+ await test('Create loads all 21 pages for branch-wide shift, keeps unassigned NCT, filters other branch and deduplicates',async()=>{
+   pages=Array.from({length:21},(_,i)=>[resident('r'+i)]);
+   pages[0].push(resident('r0'),resident('wrong',{branchId:other.branchId}),resident('missing',{areaId:null}));
+   requests=0;requestedPages=[];
+   const result=await call('POST','/shifts',payload);
+   assert.equal(result.status,201);id=result.body.data.id;
+   assert.equal(requests,21);
+   assert.deepEqual(requestedPages,Array.from({length:21},(_,i)=>i+1));
+   // Current V12 contract: new shifts span the whole branch, even when a legacy
+   // client sends areaId. An unassigned resident still belongs to the branch.
+   assert.equal(result.body.data.areaId,null);
+   assert.equal(result.body.data.roomId,null);
+   const expected=[...Array.from({length:21},(_,i)=>'r'+i),'missing'].sort();
+   assert.equal(result.body.data.residentCount,expected.length);
+   const snapshot=await getStore();
+   assert.equal(snapshot.shifts.length,1);
+   assert.equal(snapshot.shiftResidents.length,expected.length);
+   assert.deepEqual(snapshot.shiftResidents.map(x=>String(x.residentId)).sort(),expected);
+   assert.ok(snapshot.shiftResidents.every(x=>String(x.branchId)===String(branch)));
+   assert.equal(snapshot.shiftResidents.find(x=>x.residentId==='missing').areaId,null);
+ });
+ await test('Legacy area-specific shifts still exclude residents without matching area',async()=>{
+   const {collectShiftRoster}=await import('../src/services/roster-sync.service.js');
+   const rows=[resident('in'),resident('unassigned',{areaId:null}),resident('other-area',{areaId:'different'}),resident('other-branch',{branchId:other.branchId})];
+   const result=await collectShiftRoster({branchId:branch,areaId:'area'},async()=>({items:rows,pageIndex:1,totalPage:1,totalItem:rows.length}));
+   assert.deepEqual(result.map(x=>String(x.id)),['in']);
+ });
  await test('Refresh returns id/count, preserves IDs/status and NCT already linked to care records',async()=>{await updateStore(s=>{s.shiftResidents.find(x=>x.residentId==='r0').derivedStatus='RECORDED_CHANGE';s.changeLogs.push({id:'keep',shiftId:id,residentId:'r1',branchId:branch,priority:'LOW',content:'Keep clinical history',occurredAt:'2026-10-16T01:00:00Z'});});const original=(await getStore()).shiftResidents.find(x=>x.residentId==='r0');pages=[[resident('r0',{fullName:'NCT cập nhật',roomName:'Phòng mới',bedName:'Giường mới',image:'new.webp'}),resident('new')]];const r=await call('POST',`/shifts/${id}/refresh-roster`,{});assert.equal(r.status,200);assert.equal(r.body.data.id,id);assert.equal(r.body.data.residentCount,3);const store=await getStore();const updated=store.shiftResidents.find(x=>x.residentId==='r0');assert.equal(updated.id,original.id);assert.equal(updated.derivedStatus,original.derivedStatus);assert.equal(updated.fullName,'NCT cập nhật');assert.equal(updated.roomName,'Phòng mới');assert.equal(updated.bedName,'Giường mới');assert.equal(updated.image,'new.webp');assert.equal(store.shiftResidents.find(x=>x.residentId==='r1').bcareRosterState,'RETAINED');assert.equal(r.body.data.receivedCount,2);assert.equal(r.body.data.retainedCount,1);assert.ok(!store.shiftResidents.some(x=>x.residentId==='r2'));assert.equal(store.changeLogs[0].content,'Keep clinical history');});
  await test('Failed refresh/concurrent signature preserves roster; other branch rejected',async()=>{const before=(await getStore()).shiftResidents;failed=true;assert.equal((await call('POST',`/shifts/${id}/refresh-roster`,{})).status,502);failed=false;assert.deepEqual((await getStore()).shiftResidents,before);onFetch=()=>updateStore(s=>s.handovers.push({id:'race',shiftId:id,confirmedAt:new Date().toISOString()}));assert.equal((await call('POST',`/shifts/${id}/refresh-roster`,{})).status,409);assert.deepEqual((await getStore()).shiftResidents,before);assert.equal((await call('POST',`/shifts/${id}/refresh-roster`,{},other)).status,404);await updateStore(s=>{s.handovers=[];});});
  await test('Entered Vietnam time is distinct from actual save time; future time rejected',async()=>{const b={shiftId:id,residentId:'r0',content:'Đã đo và theo dõi',intervention:'Đã hỗ trợ theo kế hoạch',category:'HEALTH',categoryCodes:['HEALTH'],priority:'LOW',occurredAt:'2026-10-15T08:30:00+07:00'};const r=await call('POST','/change-logs',b,care);assert.equal(r.status,201);assert.equal(r.body.data.occurredAt,'2026-10-15T01:30:00.000Z');assert.ok(Date.parse(r.body.data.createdAt)>Date.parse(r.body.data.occurredAt));assert.equal((await call('POST','/change-logs',{...b,occurredAt:'2099-01-01T00:00:00Z'},care)).status,422);});
