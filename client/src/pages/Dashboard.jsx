@@ -2,6 +2,7 @@ import { displayLabel } from '../utils/display-labels';
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../services/api';
+import {alertUserScope} from '../utils/alert-snapshot';
 import { useAuth } from '../context/AuthContext';
 
 const vitalColumns=[['pulse','Mạch','lần/phút'],['temperature','Nhiệt độ','°C'],['bp','Huyết áp','mmHg'],['spo2','SpO₂','%'],['respiratoryRate','Nhịp thở','lần/phút'],['bloodGlucose','Đường huyết','mg/dL'],['insulinDoseUnits','Insulin','IU']];
@@ -24,7 +25,7 @@ export default function Dashboard(){
   const {user,can}=useAuth();
   const [date,setDate]=useState(today()),[loaded,setD]=useState(null),[err,setErr]=useState(''),[loading,setLoading]=useState(true),[imagePreview,setImagePreview]=useState(null);
   const [search,setSearch]=useState(''),[branch,setBranch]=useState(''),[level,setLevel]=useState(''),[view,setView]=useState('latest'),[refresh,setRefresh]=useState(0),[updatedAt,setUpdatedAt]=useState(null);
-  const userScope=JSON.stringify([user?.id||user?.sub,user?.role,user?.branchId]);
+  const userScope=alertUserScope(user);
   const d=loaded?.scope===userScope&&loaded?.data?.date===date?loaded.data:null;
   const requestSeq=useRef(0);
   useEffect(()=>{
@@ -34,6 +35,11 @@ export default function Dashboard(){
       .finally(()=>{if(active&&seq===requestSeq.current)setLoading(false)});
     return()=>{active=false;controller.abort()};
   },[date,refresh,userScope]);
+  useEffect(()=>{
+    const refreshNow=()=>{if(!loading)setRefresh(value=>value+1)};
+    window.addEventListener('shiftcare:refresh-dashboard',refreshNow);
+    return()=>window.removeEventListener('shiftcare:refresh-dashboard',refreshNow);
+  },[loading]);
   useEffect(()=>{
     let opened=[];
     const beforePrint=()=>{opened=[...document.querySelectorAll('.dashboard-vital-table details')].filter(x=>!x.open);opened.forEach(x=>{x.open=true})};

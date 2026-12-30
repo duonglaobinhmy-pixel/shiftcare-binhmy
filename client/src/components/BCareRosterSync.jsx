@@ -8,7 +8,7 @@ const shiftLabel=s=>[s.shiftDate,s.shiftType==='MORNING'?'Ca sáng':'Ca tối',s
 export default function BCareRosterSync({disabled,setParentBusy}){
   const [options,setOptions]=useState([]),[shiftId,setShiftId]=useState('');
   const [message,setMessage]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[starting,setStarting]=useState(false),[status,setStatus]=useState(null);
-  const active=useRef(false),mounted=useRef(false),polling=useRef(false),lastStatus=useRef(null);
+  const active=useRef(false),mounted=useRef(false),polling=useRef(false),lastStatus=useRef(null),pollTimer=useRef(null);
   const groups=new Map();
   for(const s of options){const key=s.branchId||s.branchName||'Khác';if(!groups.has(key))groups.set(key,{name:s.branchName||key,shifts:[]});groups.get(key).shifts.push(s)}
   const running=!!status?.running;
@@ -29,12 +29,13 @@ export default function BCareRosterSync({disabled,setParentBusy}){
     try{const r=await api.rosterSyncStatus();if(mounted.current){lastStatus.current=r.data;setStatus(r.data)}}
     catch(e){if(mounted.current){lastStatus.current=null;setStatus(null);setError(e.message)}}
     finally{polling.current=false}
+    clearTimeout(pollTimer.current);
+    if(mounted.current&&lastStatus.current?.running)pollTimer.current=setTimeout(refreshStatus,3000);
     return lastStatus.current;
   }
   useEffect(()=>{
-    let timer,cancelled=false;mounted.current=true;load();
-    async function poll(){const next=await refreshStatus();if(!cancelled)timer=setTimeout(poll,next?.running?3000:15000)}
-    poll();return()=>{cancelled=true;mounted.current=false;clearTimeout(timer)};
+    mounted.current=true;load();refreshStatus();
+    return()=>{mounted.current=false;clearTimeout(pollTimer.current)};
   },[]);
   async function sync(all){
     if(disabled||active.current||running||!status||(!all&&!shiftId))return;

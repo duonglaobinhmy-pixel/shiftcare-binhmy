@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {alertSnapshot,alertUserScope} from '../utils/alert-snapshot';
 import { api, getToken, setToken } from '../services/api';
 
 const AuthContext = createContext(null);
@@ -55,6 +56,9 @@ export function AuthProvider({ children }) {
 
   const saveUser = useCallback(next => {
     const serialized=next?JSON.stringify(next):null;
+    let previous=null;
+    try{previous=JSON.parse(localStorage.getItem('shiftcare_user')||'null')}catch{}
+    if(alertUserScope(previous)!==alertUserScope(next))alertSnapshot.reset();
     setUser(current=>JSON.stringify(current)===JSON.stringify(next)?current:next);
     if (serialized && localStorage.getItem('shiftcare_user')!==serialized) localStorage.setItem('shiftcare_user',serialized);
     else if(!serialized) localStorage.removeItem('shiftcare_user');

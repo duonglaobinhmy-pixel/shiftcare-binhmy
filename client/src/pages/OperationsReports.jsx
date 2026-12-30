@@ -12,24 +12,21 @@ export default function OperationsReports({customer=false,initialGroup='zone'}){
   useEffect(()=>{
     if(!applied){setBusy(false);return}
     const token=++generation.current,controller=new AbortController();
-    let active=true,timer;
+    let active=true;
     const live=()=>active&&token===generation.current;
-    async function load(initial=false){
+    async function load(){
       if(!live())return;
-      if(initial){setBusy(true);setError('');setData(null)}
+      setBusy(true);setError('');setData(null)
       try{
         const result=await operations(customer?'/cskh/daily':'/reporting/overview',{query:{...applied,cursor,limit:100},signal:controller.signal});
         if(live()){setData(result);setError('')}
-      }catch(e){if(live())setError(initial?e.message:`Mất đồng bộ: ${e.message}`)}
+      }catch(e){if(live())setError(e.message)}
       finally{
-        if(live()){
-          if(initial)setBusy(false);
-          if(!(applied.period==='custom'&&applied.to&&applied.to<todayVN())&&!(applied.period==='day'&&applied.date<todayVN()))timer=setTimeout(()=>load(),15000);
-        }
+        if(live())setBusy(false);
       }
     }
-    load(true);
-    return()=>{active=false;clearTimeout(timer);controller.abort()};
+    load();
+    return()=>{active=false;controller.abort()};
   },[applied,cursor,customer]);
   const set=key=>e=>setDraft(v=>({...v,[key]:e.target.value}));
   function apply(e){e?.preventDefault();setResident('');setCursor('0');setApplied({...draft})}

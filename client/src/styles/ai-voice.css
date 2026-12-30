@@ -11,3 +11,10 @@
 .sc-ai-voice-feedback button{margin-left:5px}
 .sc-read-reply{display:inline-flex;align-items:center;gap:6px;margin-top:9px;padding:5px 10px;font-size:12px;color:#286c56}
 .ai-panel.sc-ai-panel{grid-template-rows:auto auto minmax(0,1fr) auto}
+.sc-ai-call-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px 4px;min-width:0}
+.sc-ai-call-strip[data-active=true]{padding:10px;background:#eef8f3}
+.sc-ai-call-strip [role=status]{display:flex;align-items:center;gap:8px;min-width:0;font-weight:650;font-size:14px;color:#16664a;overflow-wrap:anywhere}
+.sc-ai-call-strip button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;border-radius:13px;font-size:13px;line-height:1.3}
+.sc-ai-call-strip .sc-call-start{flex:1;background:#e4f3eb;color:#155e46;border:1px solid #c1e2d1;white-space:normal}
+.sc-ai-call-strip .sc-call-end{flex-shrink:0;background:#b43c37;color:#fff}
+.sc-call-dot{flex:0 0 9px;height:9px;border-radius:50%;background:#26956e}
