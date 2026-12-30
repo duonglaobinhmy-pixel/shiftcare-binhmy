@@ -8,7 +8,7 @@ import { resetGeminiBlock, getAIStatus, testGeminiConnection } from '../services
 
 const router=Router();
 // Mark responses from this specific router, including auth failures, for deploy checks.
-router.use((_req,res,next)=>{res.set('Cache-Control','no-store');res.set('X-ShiftCare-Settings','v12-r4');next()});
+router.use((_req,res,next)=>{res.set('Cache-Control','no-store');res.set('X-ShiftCare-Settings','v12-r6');next()});
 router.use(authenticate,allowRoles('ADMIN'));
 router.get('/', (_req,res)=>res.json({success:true,data:settingsView()}));
 router.put('/', async(req,res)=>{
@@ -44,15 +44,15 @@ router.post('/test/ai',async(_req,res)=>{
   const result=await testGeminiConnection();
   res.json({success:true,data:result});
 });
-router.get('/report',async(_req,res,next)=>{
+router.get('/report',async(req,res,next)=>{
   try{
     const pool=getPool();
-    if(!pool)return res.json({success:true,data:{available:false,ai:[],integration:[],status:getAIStatus()}});
+    if(!pool)return res.json({success:true,data:{available:false,ai:[],integration:[],status:getAIStatus(req.user)}});
     const [ai,integration]=await Promise.all([
       pool.query("SELECT action, COALESCE(detail->>'mode','unknown') AS mode, COUNT(*)::int AS count FROM audit_logs WHERE action IN ('AI_CHAT','AI_REPORT','AI_TRANSCRIPT_CLEAN','AI_AUDIO_TRANSCRIBE') AND occurred_at >= NOW()-INTERVAL '30 days' GROUP BY action,mode ORDER BY action,mode"),
       pool.query("SELECT operation,COUNT(*)::int AS total,COUNT(*) FILTER (WHERE success)::int AS successful,COUNT(*) FILTER (WHERE NOT success)::int AS failed,ROUND(AVG(duration_ms))::int AS avg_ms,MAX(occurred_at) AS last_at FROM integration_sync_logs WHERE provider='BCARE' AND occurred_at>=NOW()-INTERVAL '30 days' GROUP BY operation ORDER BY operation")
     ]);
-    res.json({success:true,data:{available:true,ai:ai.rows,integration:integration.rows,status:getAIStatus()}});
+    res.json({success:true,data:{available:true,ai:ai.rows,integration:integration.rows,status:getAIStatus(req.user)}});
   }catch(e){next(e)}
 });
 export default router;

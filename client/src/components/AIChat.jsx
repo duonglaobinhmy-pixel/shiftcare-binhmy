@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import AIAvatar,{useAssistantAvatar,AI_PROFILE_UPDATED} from './AIAvatar';
 import { api } from '../services/api';
+import '../styles/ai-personality.css';
 
 const QUICK=[
   'Tóm tắt phạm vi báo cáo đang xem',
@@ -43,6 +44,8 @@ export default function AIChat(){
   const [rows,setRows]=useState([{role:'assistant',content:'Chào bạn. Tôi đọc cơ sở dữ liệu theo đúng phạm vi trang báo cáo hiện tại và quyền tài khoản; tôi không tự sửa hồ sơ.'}]);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState(null);
+  const interactionCount=useRef(0);
+  const pending=useRef(false);
 
   const avatar=useAssistantAvatar(status?.profile?.avatarImage);
   useEffect(()=>{
@@ -66,38 +69,50 @@ export default function AIChat(){
       sources:Array.isArray(data?.sources)?data.sources:[],
       mode:data?.mode||'',
       warning:data?.warning||'',
-      scope:data?.scope||null
+      scope:data?.scope||null,
+      aside:typeof data?.aside==='string'?data.aside:'',
+      personality:data?.personality||null,
+      personalityProtected:data?.personalityProtected===true
     }]);
   }
 
   async function ask(input=text){
     const q=String(input||'').trim();
-    if(!q||busy)return;
+    if(!q||pending.current)return;
+    pending.current=true;
     setRows(current=>[...current,{role:'user',content:q}]);
     setText('');
     setBusy(true);
     try{
-      const res=await api.aiChat(q,scope);
+      const res=await api.aiChat(q,scope,++interactionCount.current);
       addAssistant(res?.data||{});
     }catch(error){
       console.error('[AI CHAT] request failed',error);
       setRows(current=>[...current,{role:'assistant',content:`Không đọc được dữ liệu báo cáo: ${error.message}`}]);
-    }finally{setBusy(false)}
+    }finally{pending.current=false;setBusy(false)}
   }
 
   async function report(){
-    if(busy)return;
+    if(pending.current)return;
+    pending.current=true;
     setRows(current=>[...current,{role:'user',content:`Tạo báo cáo ${scopeLabel(scope)}`}]);
     setBusy(true);
     try{
-      const res=await api.aiReport(scope);
+      const res=await api.aiReport(scope,++interactionCount.current);
       addAssistant(res?.data||{});
     }catch(error){
       console.error('[AI REPORT] request failed',error);
       setRows(current=>[...current,{role:'assistant',content:`Không tạo được báo cáo: ${error.message}`}]);
-    }finally{setBusy(false)}
+    }finally{pending.current=false;setBusy(false)}
   }
 
+  function newChat(){
+    if(pending.current)return;
+    interactionCount.current=0;
+    setRows([{role:'assistant',content:status?.profile?.greeting||'Xin chào! Tôi hỗ trợ theo phạm vi được cấp quyền.'}]);
+    setText('');
+  }
+  const mood=status?.profile?.personality;
   const aiLabel=status?.geminiAvailable?'Gemini + cơ sở dữ liệu':'Báo cáo nội bộ từ cơ sở dữ liệu';
 
   if(status?.profile?.enabled===false)return null;
@@ -106,9 +121,10 @@ export default function AIChat(){
     {open&&<div className="ai-panel sc-ai-panel">
       <div className="ai-head">
         <div className="sc-ai-heading">
-          <AIAvatar image={avatar.image} emoji={status?.profile?.avatar}/><div className="sc-ai-heading-text">
+          <span className="sc-ai-avatar-mood"><AIAvatar image={avatar.image} emoji={status?.profile?.avatar}/>{mood&&<span className="sc-ai-avatar-mood-badge" title={mood.label} aria-hidden="true">{mood.emoji}</span>}</span><div className="sc-ai-heading-text">
           <b>{status?.profile?.name||'Trợ lý ShiftCare'}</b>
           <small>Chỉ đọc • theo quyền tài khoản</small>
+          {mood&&<small className="sc-ai-mood-pill">{mood.emoji} {mood.label}</small>}
           <small>Phạm vi: {scopeLabel(scope)}</small>
           <small>{aiLabel}</small>
           {status?.geminiWarning&&<small>{status.geminiWarning}</small>}
@@ -117,13 +133,16 @@ export default function AIChat(){
       </div>
 
       <div className="ai-quick">
+        <button type="button" className="secondary" disabled={busy} onClick={newChat}>＋ Trò chuyện mới</button>
         <button disabled={busy} onClick={report}>📋 Báo cáo phạm vi đang xem</button>
         {QUICK.map(q=><button className="secondary" key={q} disabled={busy} onClick={()=>ask(q)}>{q}</button>)}
       </div>
 
       <div className="ai-messages">
         {rows.map((m,i)=><div key={i} className={`ai-msg ${m.role}`}>
+          {m.aside&&<div className="sc-ai-personality-aside" data-mood={m.personality?.id}><span aria-hidden="true">{m.personality?.emoji}</span><span>{m.aside}</span></div>}
           <div>{m.content}</div>
+          {m.personalityProtected&&<small className="sc-ai-protected-mood">Đã dùng giọng trung lập cho nội dung cần chú ý.</small>}
           {m.mode&&<small>{m.mode==='gemini'?'Gemini trên cơ sở dữ liệu':'Báo cáo nội bộ từ cơ sở dữ liệu'}</small>}
           {m.warning&&<small>{m.warning}</small>}
         </div>)}

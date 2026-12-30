@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api} from '../services/api';
 import AIAvatarEditor from '../components/AIAvatarEditor';
+import AIPersonalityEditor from '../components/AIPersonalityEditor';
 import {AI_PROFILE_UPDATED} from '../components/AIAvatar';
 import CareIcon from '../components/CareIcon';
 import {settingsSnapshot,settingsFieldValue,settingsChanges,settingsWritable,describeSettingsError} from '../utils/settings-form';
@@ -9,6 +10,7 @@ import '../styles/settings.css';
 const sections=[
   {id:'bcare',icon:'link',title:'BCare cũ',desc:'Nguồn hồ sơ người cao tuổi · chỉ đọc',fields:[['BCARE_USERNAME','Tài khoản dịch vụ'],['BCARE_PASSWORD','Mật khẩu','secret']]},
   {id:'ai',icon:'spark',title:'Trợ lý AI',desc:'Kết nối Gemini và tùy chỉnh trợ lý',fields:[['GEMINI_MODEL','Model Gemini'],['GEMINI_API_KEY','API key Gemini','secret'],['AI_ENABLED','Bật trợ lý AI','toggle'],['AI_CLEAN_ENABLED','AI chỉnh câu từ','toggle'],['AI_DISPLAY_NAME','Tên trợ lý'],['AI_AVATAR','Biểu tượng mặc định khi chưa có ảnh','avatar'],['AI_GREETING','Lời chào','text'],['AI_TEMPERATURE','Độ biến thiên (0–0.5)'],['AI_MAX_TOKENS','Token tối đa (256–3000)']]},
+  {id:'personality',icon:'spark',title:'Tính cách AI',desc:'Cảm xúc, thái độ và phạm vi sử dụng',fields:[['AI_PERSONALITY','Tính cách'],['AI_PERSONALITY_INTENSITY','Cường độ'],['AI_PERSONALITY_AUDIENCE','Phạm vi áp dụng']]},
   {id:'voice',icon:'mic',title:'Giọng nói',desc:'Nhận dạng trình duyệt hoặc ghi âm qua STT',fields:[['VOICE_ENABLED','Bật nhập giọng nói','toggle'],['VOICE_STT_MODE','Phương thức','mode'],['STT_API_URL','Địa chỉ STT','stt'],['STT_MODEL','Model STT'],['STT_API_KEY','API key STT','secret']]},
   {id:'telegram',icon:'bell',title:'Telegram',desc:'Cảnh báo biến động đỏ',fields:[['TELEGRAM_ALERTS_ENABLED','Bật thông báo','toggle'],['TELEGRAM_BOT_TOKEN','Bot token','secret'],['TELEGRAM_ALERT_CHAT_ID','Chat ID']]},
   {id:'sync',icon:'sync',title:'Tích hợp & đồng bộ',desc:'Kế hoạch kết nối BCare New',fields:[]}
@@ -42,7 +44,7 @@ export default function System(){
       setData(settingsSnapshot(await api.saveSettings(changes)));
       setDraft(current=>Object.fromEntries(Object.entries(current).filter(([key])=>!section.fields.some(([k])=>k===key))));
       setMessage('Đã lưu cấu hình trên máy chủ.');
-      if(tab==='ai')window.dispatchEvent(new Event(AI_PROFILE_UPDATED));
+      if(['ai','personality'].includes(tab))window.dispatchEvent(new Event(AI_PROFILE_UPDATED));
     }catch(e){setError(describeSettingsError(e));if(!e.status||[401,403,404,503].includes(e.status))setConnected(false)}
     finally{setBusy(false)}
   }
@@ -67,7 +69,7 @@ export default function System(){
       {tab==='ai'&&<div className="sc-setting-note">AI chỉ gợi ý câu chữ, không tự thay số liệu hay lưu hồ sơ. Chỉ dùng dữ liệu được tổ chức cho phép gửi nhà cung cấp.</div>}
       {tab==='ai'&&<AIAvatarEditor data={data} canWrite={canWrite} busy={busy} onSaved={setData} setBusy={setBusy}/>}
       {tab==='sync'?<div className="sc-setting-grid"><div className="sc-setting-note">BCare Legacy: đọc dữ liệu qua adapter hiện có.</div><div className="sc-setting-note">BCare New: chưa kích hoạt. Chờ đặc tả API và mapping TMA.</div></div>:<>
-        <div className="sc-setting-grid">{section.fields.map(field=><SettingField key={field[0]} field={field} data={data} value={settingsFieldValue(data,draft,field[0])} connected={canWrite} busy={busy} onChange={value=>setDraft(current=>({...current,[field[0]]:value}))}/>)}</div>
+        {tab==='personality'?<AIPersonalityEditor data={data} values={Object.fromEntries(section.fields.map(([key])=>[key,settingsFieldValue(data,draft,key)]))} disabled={busy||!canWrite} onChange={(key,value)=>setDraft(current=>({...current,[key]:value}))}/>:<div className="sc-setting-grid">{section.fields.map(field=><SettingField key={field[0]} field={field} data={data} value={settingsFieldValue(data,draft,field[0])} connected={canWrite} busy={busy} onChange={value=>setDraft(current=>({...current,[field[0]]:value}))}/>)}</div>}
         <div className="sc-setting-actions"><button disabled={busy||!canWrite||!Object.keys(changes).length} type="submit"><CareIcon name="save" size={20}/> Lưu cấu hình</button><button disabled={busy||!Object.keys(draft).length} type="button" className="secondary" onClick={()=>setDraft(current=>Object.fromEntries(Object.entries(current).filter(([key])=>!section.fields.some(([k])=>k===key))))}>Hủy thay đổi</button>{['bcare','ai'].includes(tab)&&<button type="button" disabled={busy||!connected||Object.keys(changes).length>0} className="secondary" onClick={()=>test(tab)}><CareIcon name="link" size={19}/> Kiểm tra kết nối đã lưu</button>}</div>
         {Object.keys(changes).length>0&&<small>Kiểm tra kết nối sử dụng cấu hình đã lưu; lưu thay đổi trước khi kiểm tra.</small>}
       </>}

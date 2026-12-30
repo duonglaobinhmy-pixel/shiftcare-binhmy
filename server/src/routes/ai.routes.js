@@ -57,14 +57,16 @@ router.get('/avatar',(_req,res)=>{
   return res.json({success:true,data:getAssistantAvatar()});
 });
 
-router.get('/status', (_req, res) => {
+router.get('/status', (req, res) => {
+  res.set('Cache-Control','no-store');
   return res.json({
     success: true,
-    data: getAIStatus()
+    data: getAIStatus(req.user)
   });
 });
 
 router.post('/chat', async (req, res) => {
+  res.set('Cache-Control','no-store');
   if(!publicAIProfile().enabled)return res.status(403).json({success:false,message:'Admin đã tắt trợ lý AI.'});
   const message = normalizeMessage(req.body?.message);
 
@@ -90,7 +92,8 @@ router.post('/chat', async (req, res) => {
     const data = await answerAI(
       req.user,
       message,
-      scope
+      scope,
+      req.body?.interactionCount
     );
 
     await safeAudit(
@@ -100,6 +103,7 @@ router.post('/chat', async (req, res) => {
       null,
       {
         mode: data?.mode || 'unknown',
+        personality: data?.personality?.id || 'polite',
         questionLength: message.length,
         scope: data?.scope || scope
       }
@@ -131,13 +135,15 @@ router.post('/chat', async (req, res) => {
 });
 
 router.get('/report', async (req, res) => {
+  res.set('Cache-Control','no-store');
   if(!publicAIProfile().enabled)return res.status(403).json({success:false,message:'Admin đã tắt trợ lý AI.'});
   const scope = normalizeScope(req.query || {});
 
   try {
     const data = await generateDailyReport(
       req.user,
-      scope
+      scope,
+      req.query?.interactionCount
     );
 
     await safeAudit(
@@ -147,6 +153,7 @@ router.get('/report', async (req, res) => {
       null,
       {
         mode: data?.mode || 'unknown',
+        personality: data?.personality?.id || 'polite',
         scope: data?.scope || scope
       }
     );

@@ -1,0 +1,34 @@
+.sc-personality-editor{margin:18px 0 22px}
+.sc-personality-intro{color:#536c62;margin:0 0 14px;line-height:1.5}
+.sc-personality-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.sc-personality-grid .sc-personality-option{min-height:100px;display:flex;align-items:flex-start;gap:12px;text-align:left;position:relative;background:#fff;color:#234538;border:1px solid #dae9e0;border-radius:16px;padding:16px;box-shadow:0 2px 5px #133d2c08}
+.sc-personality-grid .sc-personality-option.selected{border:2px solid #267458;background:#eef8f3;padding:15px;box-shadow:0 0 0 2px #2674581a}
+.sc-personality-face{display:grid;place-items:center;width:44px;height:44px;flex-shrink:0;border-radius:14px;background:#e7f3ec;font-size:29px;line-height:1}
+.sc-personality-option-text{min-width:0;display:grid;gap:5px;padding-top:2px}
+.sc-personality-option-text strong{font-size:16px;line-height:1.2}
+.sc-personality-option-text small{font-weight:400;font-size:13px;line-height:1.4;color:#597269;overflow-wrap:anywhere}
+.sc-personality-check{position:absolute;top:7px;right:7px;color:#267458;font-size:12px;font-weight:900}
+.sc-personality-controls{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:center;margin:18px 0}
+.sc-personality-controls fieldset{min-width:0;border:0;padding:0;margin:0}
+.sc-personality-controls legend,.sc-personality-controls label{font-weight:700;color:#2c5143;margin-bottom:8px}
+.sc-personality-controls select{width:100%;min-height:46px;margin-top:6px}
+.sc-personality-levels{display:flex;gap:7px}
+.sc-personality-levels button{flex:1;min-height:44px;border-radius:10px}
+.sc-personality-levels .active{background:#267458;color:#fff}
+.sc-personality-preview{padding:18px;background:#f3f8f5;border:1px solid #d7e7dc;border-radius:18px}
+.sc-personality-preview-heading{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.sc-personality-preview-heading>span{font-size:32px}
+.sc-personality-preview-heading h3{margin:0 0 4px}
+.sc-personality-preview-heading small,.sc-personality-examples small{color:#5c7468;font-size:12px}
+.sc-personality-examples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sc-personality-examples>div{display:grid;align-content:start;gap:8px;background:#fff;border:1px solid #dce9e1;border-radius:12px;padding:12px;min-width:0}
+.sc-personality-examples strong{font-size:15px;color:#224b39;line-height:1.45}
+.sc-personality-examples p{font-size:13px;color:#5c7468;margin:0;line-height:1.45}
+.sc-ai-mood-pill{display:inline-flex!important;align-items:center;gap:5px;background:#fff;color:#215b44!important;padding:4px 8px;border-radius:999px;width:max-content;max-width:100%;font-weight:700;font-size:12px}
+.sc-ai-personality-aside{display:flex;align-items:flex-start;gap:8px;border-left:3px solid #419074;border-radius:0 8px 8px 0;padding:8px 10px;background:#e2f3ea;font-size:14px;font-weight:700;margin-bottom:8px;line-height:1.45;white-space:normal;color:#20533d}
+.sc-ai-personality-aside[data-mood="grumpy"],.sc-ai-personality-aside[data-mood="angry"],.sc-ai-personality-aside[data-mood="rude"]{border-color:#d88449;background:#fff0e4;color:#843d17}
+.sc-ai-avatar-mood{position:relative;display:inline-flex;flex-shrink:0}
+.sc-ai-avatar-mood>.sc-ai-avatar-mood-badge{display:grid;place-items:center;position:absolute;right:-2px;bottom:-2px;width:27px;height:27px;border-radius:50%;background:#fff;border:1px solid #cbe3d6;font-size:16px;line-height:1;box-shadow:0 2px 5px #163e3220}
+.sc-ai-protected-mood{display:block;color:#396f60;font-size:11px}
+@media(max-width:950px){.sc-personality-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sc-personality-examples{grid-template-columns:1fr}}
+@media(max-width:560px){.sc-personality-grid,.sc-personality-controls{grid-template-columns:1fr}.sc-personality-grid .sc-personality-option{min-height:76px;gap:10px;padding:12px}.sc-personality-grid .sc-personality-option.selected{padding:11px}.sc-personality-preview{padding:12px}}

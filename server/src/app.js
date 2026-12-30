@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 console.log('[BOOT 1] app.js loaded');
 
 const app = express();
-const RELEASE = 'shiftcare-v12-ipad-settings-r4';
+const RELEASE = 'shiftcare-v12-ai-personality-r6';
 let bootState = 'STARTING';
 let settingsMounted = false;
 
@@ -57,7 +57,7 @@ function readiness(_req, res) {
     service: 'shiftcare-bcare-middleware',
     status: bootState,
     release: RELEASE,
-    features: { settings: ready && settingsMounted, assistantAvatar: ready && settingsMounted },
+    features: { settings: ready && settingsMounted, assistantAvatar: ready && settingsMounted, aiPersonality: ready && settingsMounted },
     port: PORT,
     environment: process.env.NODE_ENV || 'development',
     time: new Date().toISOString()

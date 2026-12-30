@@ -1,4 +1,5 @@
 import {publicAIProfile} from './settings.service.js';
+import {personalityAside,protectedPersonalityContext} from '../utils/ai-personality.js';
 import { getStore } from './store.service.js';
 import { getReportBundleFast } from './fast-query.service.js';
 
@@ -32,6 +33,7 @@ function visible(user,row={}){
 }
 
 function hasVital(v={}){
+  v=v||{};
   return [v.pulse,v.temperature,v.bpSys,v.bpDia,v.spo2,v.respiratoryRate,v.bloodGlucose,v.insulinDoseUnits]
     .some(x=>x!==null&&x!==undefined&&x!=='');
 }
@@ -63,7 +65,7 @@ async function loadOperationalData(user,scopeInput={}){
     console.error('[AI] DB report context unavailable, fallback store:',error?.message||error);
   }
 
-  const store=await getStore().catch(()=>({}));
+  const store=await getStore();
   const branchId=user?.role==='ADMIN'?scope.branchId:String(user?.branchId||'');
   const inRange=d=>d&&d>=scope.from&&d<=scope.to;
   const shifts=list(store.shifts).filter(x=>visible(user,x)&&inRange(String(x.shiftDate||''))&&(!branchId||String(x.branchId||'')===branchId));
@@ -216,11 +218,11 @@ function geminiBlocked(){
 function markGeminiBlocked(error){if(isAccessDenied(error)){geminiBlockedReason=String(error?.message||'Gemini access denied');geminiBlockedUntil=Date.now()+5*60*1000}}
 function publicGeminiWarning(){return geminiBlocked()?'Gemini đang bị Google từ chối quyền truy cập; hệ thống tạm dùng báo cáo nội bộ và sẽ tự thử lại.':''}
 
-export function getAIStatus(){
+export function getAIStatus(user){
   const geminiConfigured=Boolean(text(process.env.GEMINI_API_KEY));
   const sttFallbackConfigured=Boolean(text(process.env.STT_API_URL));
   return {
-    profile:publicAIProfile(),
+    profile:publicAIProfile(user),
     geminiConfigured,
     geminiAvailable:geminiConfigured&&!geminiBlocked(),
     geminiBlocked:geminiBlocked(),
@@ -261,11 +263,19 @@ async function askGemini(context,message){
   return {error:lastError};
 }
 
-export async function answerAI(user,message,scope={}){
+function presentation(user,context,message,kind,interactionCount){
+  return personalityAside(publicAIProfile(user).personality,{
+    kind,interactionCount,protectedContext:protectedPersonalityContext(context,message)
+  });
+}
+
+export async function answerAI(user,message,scope={},interactionCount=1){
   const context=await contextForUser(user,scope);
+  const style=presentation(user,context,message,'chat',interactionCount);
   const gemini=await askGemini(context,message);
-  if(gemini?.answer)return {...gemini,sources:sourceRows(context),scope:context.scope};
+  if(gemini?.answer)return {...gemini,...style,sources:sourceRows(context),scope:context.scope};
   return {
+    ...style,
     answer:fallbackAnswer(message,context),
     mode:'local-report',
     model:null,
@@ -276,11 +286,13 @@ export async function answerAI(user,message,scope={}){
   };
 }
 
-export async function generateDailyReport(user,scope={}){
+export async function generateDailyReport(user,scope={},interactionCount=1){
   const context=await contextForUser(user,scope);
+  const style=presentation(user,context,'','report',interactionCount);
   const prompt=`Tạo báo cáo vận hành trong phạm vi ${rangeText(context.scope)}. Nêu tổng số ca, biến động, cảnh báo đỏ/vàng đang mở, bàn giao, tiêu/tiểu cần lưu ý, chỉ số sinh tồn và các NCT cần ưu tiên. Không chẩn đoán.`;
   const gemini=await askGemini(context,prompt);
   return {
+    ...style,
     answer:gemini?.answer||localDailyReport(context),
     mode:gemini?.answer?'gemini':'local-report',
     model:gemini?.model||null,

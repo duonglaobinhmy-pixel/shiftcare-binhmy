@@ -4,9 +4,10 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } from '
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {validateAssistantAvatar} from '../utils/assistant-avatar.js';
+import {effectivePersonality,personalityOptions,personalityIds,personalityLevels,personalityAudiences} from '../utils/ai-personality.js';
 
 const path = process.env.SHIFTCARE_SETTINGS_FILE || fileURLToPath(new URL('../../.shiftcare-settings.json', import.meta.url));
-const defaults = { BCARE_BASE_URL:'https://bcare.duonglaobinhmy.com', GEMINI_MODEL:'gemini-2.5-flash', AI_DISPLAY_NAME:'Trợ lý ShiftCare', AI_AVATAR:'🤖', AI_GREETING:'Xin chào! Tôi hỗ trợ tổng hợp chăm sóc theo phạm vi được cấp quyền.', AI_ENABLED:'true', AI_CLEAN_ENABLED:'true', AI_TEMPERATURE:'0.1', AI_MAX_TOKENS:'900', VOICE_ENABLED:'true', VOICE_STT_MODE:'browser', STT_MODEL:'whisper-1', TELEGRAM_ALERTS_ENABLED:'true' };
+const defaults = { BCARE_BASE_URL:'https://bcare.duonglaobinhmy.com', GEMINI_MODEL:'gemini-2.5-flash', AI_DISPLAY_NAME:'Trợ lý ShiftCare', AI_AVATAR:'🤖', AI_GREETING:'Xin chào! Tôi hỗ trợ tổng hợp chăm sóc theo phạm vi được cấp quyền.', AI_ENABLED:'true', AI_CLEAN_ENABLED:'true', AI_TEMPERATURE:'0.1', AI_MAX_TOKENS:'900', AI_PERSONALITY:'polite', AI_PERSONALITY_INTENSITY:'2', AI_PERSONALITY_AUDIENCE:'admin', VOICE_ENABLED:'true', VOICE_STT_MODE:'browser', STT_MODEL:'whisper-1', TELEGRAM_ALERTS_ENABLED:'true' };
 const secretFields = new Set(['BCARE_PASSWORD','GEMINI_API_KEY','STT_API_KEY','TELEGRAM_BOT_TOKEN']);
 const fields = new Set([...Object.keys(defaults),'BCARE_USERNAME','BCARE_PASSWORD','GEMINI_API_KEY','STT_API_URL','STT_API_KEY','TELEGRAM_BOT_TOKEN','TELEGRAM_ALERT_CHAT_ID']);
 const allowedStt = new Set(['https://api.openai.com/v1/audio/transcriptions',process.env.STT_API_URL].filter(Boolean));
@@ -48,7 +49,7 @@ export function settingsView(){
   const values={};
   for(const k of fields)values[k]=secretFields.has(k)?{configured:!!process.env[k]}:String(process.env[k]??'');
   const keyAvailable=(process.env.SETTINGS_ENCRYPTION_KEY||process.env.JWT_SECRET||'').length>=32;
-  return {values,assistantAvatar:avatarMeta(),writable:!loadError&&keyAvailable,source:'BCARE_LEGACY',direction:'READ_ONLY',newIntegrationEnabled:false,allowedStt:[...allowedStt],warning:loadError?'Không đọc được Settings đã mã hóa; đang dùng cấu hình môi trường. Liên hệ quản trị kỹ thuật.':!keyAvailable?'Thiếu khóa mã hóa Settings hợp lệ trên máy chủ. Chưa thể lưu.':''};
+  return {values,personalityOptions:personalityOptions(),assistantAvatar:avatarMeta(),writable:!loadError&&keyAvailable,source:'BCARE_LEGACY',direction:'READ_ONLY',newIntegrationEnabled:false,allowedStt:[...allowedStt],warning:loadError?'Không đọc được Settings đã mã hóa; đang dùng cấu hình môi trường. Liên hệ quản trị kỹ thuật.':!keyAvailable?'Thiếu khóa mã hóa Settings hợp lệ trên máy chủ. Chưa thể lưu.':''};
 }
 export function updateSettings(input){
   if(loadError)throw new Error('Không thể lưu: cần khôi phục khóa mã hóa hoặc file Settings.');
@@ -65,6 +66,9 @@ export function updateSettings(input){
     if(k==='VOICE_STT_MODE'&&!['browser','external'].includes(value))throw new Error('Chế độ giọng nói không hợp lệ.');
     if(k==='STT_API_URL'&&value&&!allowedStt.has(value))throw new Error('STT URL chưa được cấp phép trên máy chủ.');
     if(k==='AI_AVATAR'&&!['🤖','🩺','💚','🌿','✨'].includes(value))throw new Error('Ảnh đại diện không hợp lệ.');
+    if(k==='AI_PERSONALITY'&&!personalityIds.includes(value))throw new Error('Tính cách AI không hợp lệ.');
+    if(k==='AI_PERSONALITY_INTENSITY'&&!personalityLevels.includes(value))throw new Error('Cường độ tính cách phải từ 1 đến 3.');
+    if(k==='AI_PERSONALITY_AUDIENCE'&&!personalityAudiences.includes(value))throw new Error('Phạm vi áp dụng tính cách không hợp lệ.');
     if(k==='AI_DISPLAY_NAME'&&!value)throw new Error('Tên trợ lý không được trống.');
     changes[k]=value;
   }
@@ -92,6 +96,6 @@ export function saveAssistantAvatar(image){
   avatarState=nextState;
   return avatarMeta();
 }
-export function publicAIProfile(){
-  return { enabled:process.env.AI_ENABLED!=='false', cleanEnabled:process.env.AI_CLEAN_ENABLED!=='false', voiceEnabled:process.env.VOICE_ENABLED!=='false', voiceMode:process.env.VOICE_STT_MODE||'browser', name:process.env.AI_DISPLAY_NAME||defaults.AI_DISPLAY_NAME, avatar:process.env.AI_AVATAR||defaults.AI_AVATAR, avatarImage:avatarMeta(), greeting:process.env.AI_GREETING||defaults.AI_GREETING };
+export function publicAIProfile(user){
+  return { enabled:process.env.AI_ENABLED!=='false', cleanEnabled:process.env.AI_CLEAN_ENABLED!=='false', voiceEnabled:process.env.VOICE_ENABLED!=='false', voiceMode:process.env.VOICE_STT_MODE||'browser', name:process.env.AI_DISPLAY_NAME||defaults.AI_DISPLAY_NAME, avatar:process.env.AI_AVATAR||defaults.AI_AVATAR, avatarImage:avatarMeta(), greeting:process.env.AI_GREETING||defaults.AI_GREETING, personality:effectivePersonality({mode:process.env.AI_PERSONALITY,intensity:process.env.AI_PERSONALITY_INTENSITY,audience:process.env.AI_PERSONALITY_AUDIENCE},user?.role) };
 }
