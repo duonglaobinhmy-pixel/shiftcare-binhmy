@@ -1,3 +1,4 @@
+import { attentionProgressLabel } from '../utils/attention-progress.js';
 import { displayLabel } from '../utils/display-labels';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -254,8 +255,8 @@ export default function ResidentReportDetail() {
                           <div className="resident-event-content">
                             <div className="resident-event-title">
                               <b>📝 {displayLabel('category', c.category, 'Biến động')}</b>
-                              {c.attentionLevel && <span className={`attention-status ${c.attentionLevel}`}>{c.attentionLevel}</span>}
-                              {c.attentionStatus === 'RESOLVED' && <span className="resident-resolved-chip">Đã xử lý</span>}
+                              {c.attentionLevel && <span className={`attention-status ${c.attentionLevel}`}>{c.attentionLevel==='RED'?'Đỏ':'Vàng'} · {attentionProgressLabel(c)}</span>}
+                              
                             </div>
                             <p>{c.content || '—'}</p>
                             {!!vitals.length && <div className="resident-vital-chips">{vitals.map(v => <span key={v}>{v}</span>)}</div>}

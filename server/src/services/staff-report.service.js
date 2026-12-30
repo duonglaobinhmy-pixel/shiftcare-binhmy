@@ -1,3 +1,4 @@
+import { withAttentionProgress } from '../utils/attention-progress.js';
 // JSON-mode implementation of the existing PostgreSQL report contracts.
 // Calendar days use Vietnamese event dates; source shifts may start the night before.
 const dateVN = value => {
@@ -13,7 +14,7 @@ const blank = () => ({ shiftCount: 0, staffCount: 0, changeCount: 0, toiletingCo
 export function staffDayReport(store, user, { date, branchId = '', staffId = '' }) {
   const branch = user.role === 'ADMIN' ? String(branchId) : String(user.branchId || '');
   const scoped = row => (!branch || String(row.branchId) === branch) && (user.role === 'ADMIN' || String(row.branchId) === String(user.branchId || ''));
-  const changes = (store.changeLogs || []).filter(row => !row.deleted && scoped(row) && dateVN(row.occurredAt || row.createdAt) === date).map(row => ({
+  const changes = (store.changeLogs || []).filter(row => !row.deleted && scoped(row) && dateVN(row.occurredAt || row.createdAt) === date).map(row => withAttentionProgress({
     ...row, attentionLevel: level(row), attentionStatus: level(row) ? row.attentionStatus === 'RESOLVED' ? 'RESOLVED' : 'OPEN' : null,
     imageCount: (row.woundImages || []).length
   }));

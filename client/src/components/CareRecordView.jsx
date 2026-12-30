@@ -1,3 +1,4 @@
+import { hasInitialAction } from '../utils/attention-progress.js';
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { displayLabel } from '../utils/display-labels';
@@ -36,7 +37,7 @@ export function CareRecordCard({row,onOpen,carried=false,roster=[]}) {
         <span className="sc-record-location">{meta.location&&<span><CareIcon name="location" size={16}/>{meta.location}</span>}<span><CareIcon name="clock" size={16}/>{recordTime(row.occurredAt||row.createdAt)}</span></span>
         <span className="sc-record-summary">{row.content||'Chưa nhập nội dung'}</span>
         <VitalSummary row={row}/>
-        {row.intervention&&<span className="sc-record-intervention"><CareIcon name="check" size={17}/><span><b>Đã thực hiện:</b> {row.intervention}</span></span>}
+        {(row.intervention||row.attentionLevel)&&<span className="sc-record-intervention"><CareIcon name={hasInitialAction(row.intervention)?'check':'note'} size={17}/><span><b>Xử lý ban đầu:</b> {row.intervention||'Chưa ghi'}</span></span>}
         <span className="sc-record-foot">
           {person&&<span><CareIcon name="person" size={16}/>Thực hiện: {person}</span>}
           {row.createdByName&&<span><CareIcon name="note" size={16}/>Người ghi: {row.createdByName}</span>}
@@ -101,7 +102,7 @@ export function CareRecordDrawer({row,onClose,children,carried=false,roster=[]})
       {vitals.length>0&&<section className="sc-record-note"><h3><CareIcon name="health"/>Dấu hiệu sinh tồn</h3><div className="sc-record-vitals">{vitals.map(v=><div key={v.key}><small><CareIcon name={vitalIcons[v.key]} size={18}/>{v.label}</small><strong>{v.value} <span>{v.unit}</span></strong></div>)}</div></section>}
       {row.insulin?.given&&<Note title="Insulin" icon="syringe">{row.insulin.medicationName||'Insulin'} · {row.insulin.dose} {row.insulin.unit||'IU'}</Note>}
       {urgent&&<Note title="Ghi nhận cảnh báo đỏ" icon="incident">{[urgent.confirmed?'Đã xác nhận chỉ số và tình trạng NCT':'Ghi nhận cảnh báo Đỏ',urgent.action,urgent.symptoms&&'Triệu chứng: '+urgent.symptoms].filter(Boolean).join(' · ')}</Note>}
-      {row.intervention&&<Note title="Xử lý ban đầu" icon="check">{row.intervention}</Note>}
+      {(row.intervention||row.attentionLevel)&&<Note title="Xử lý ban đầu" icon={hasInitialAction(row.intervention)?'check':'note'}>{row.intervention||'Chưa ghi'}</Note>}
       {row.notifiedTo&&<Note title="Đã thông báo" icon="bell">{row.notifiedTo}</Note>}
       {row.resolutionNote&&<section className="sc-record-note"><h3><CareIcon name="check"/>Kết quả xử lý</h3><p>{row.resolutionNote}</p><small>{[row.resolvedByName,row.resolvedAt&&recordTime(row.resolvedAt)].filter(Boolean).join(' · ')}</small></section>}
       {(row.requiresHandover||row.followUp)&&<Note title="Theo dõi / bàn giao" icon="handover">{row.followUp||'Chưa ghi nội dung theo dõi'}</Note>}

@@ -38,7 +38,8 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
       }catch(e){if(e.code==='ERR_ASSERTION')throw e}
       await new Promise(resolve=>setTimeout(resolve,100));
     }
-    assert.equal(ready?.release,'shiftcare-v12-voice-bcare-r8',logs);
+    assert.equal(ready?.release,'shiftcare-v12-care-workflow-r11',logs);
+    assert.equal(ready?.features?.careWorkflow,true);
     assert.equal(ready?.features?.settings,true);
     assert.equal(ready?.features?.assistantAvatar,true);
     assert.equal(ready?.features?.aiPersonality,true);

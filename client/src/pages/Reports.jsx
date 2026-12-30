@@ -1,3 +1,4 @@
+import { attentionProgressLabel } from '../utils/attention-progress.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
@@ -190,7 +191,7 @@ export default function Reports() {
             <div className="stat"><b>{data?.uniqueResidents || 0}</b><span>NCT có dữ liệu</span></div>
             <div className="stat"><b>{data?.changes || 0}</b><span>Biến động</span></div>
             <div className="stat danger"><b>{data?.openRed || 0}</b><span>Đỏ chưa xử lý</span></div>
-            <div className="stat warning"><b>{data?.openYellow || 0}</b><span>Vàng chưa xử lý</span></div>
+            <div className="stat warning"><b>{data?.openYellow || 0}</b><span>Vàng chưa hoàn tất</span></div>
             <div className="stat"><b>{data?.requiresHandover || 0}</b><span>Cần bàn giao</span></div>
             <div className="stat"><b>{data?.toiletingAbnormal || 0}</b><span>Tiêu/tiểu lưu ý</span></div>
             <div className="stat success-stat"><b>{data?.resolutionRate == null ? '—' : `${data.resolutionRate}%`}</b><span>Tỷ lệ xử lý</span></div>
@@ -245,7 +246,7 @@ export default function Reports() {
                     className={`priority-alert-row ${x.attentionLevel || ''}`}
                     onClick={() => openResident(x)}
                   >
-                    <span className={`attention-status ${x.attentionLevel || ''}`}>{x.attentionLevel || '—'}</span>
+                    <span className={`attention-status ${x.attentionLevel || ''}`}>{x.attentionLevel==='RED'?'Đỏ':x.attentionLevel==='YELLOW'?'Vàng':'—'} · {attentionProgressLabel(x)}</span>
                     <div>
                       <b>{x.residentName || 'NCT'}</b>
                       <small>{x.areaName || '—'} · {x.roomName || '—'} · {x.bedName || '—'}</small>

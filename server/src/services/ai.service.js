@@ -1,3 +1,4 @@
+import { attentionProgress, attentionProgressLabel } from '../utils/attention-progress.js';
 import {publicAIProfile} from './settings.service.js';
 import {personalityAside,protectedPersonalityContext} from '../utils/ai-personality.js';
 import { getStore } from './store.service.js';
@@ -114,6 +115,8 @@ function buildContext(user,data,scopeInput={}){
       changes:changes.length,
       redOpen:redOpen.length,
       yellowOpen:yellowOpen.length,
+      yellowMonitoring:yellowOpen.filter(x=>attentionProgress(x)==='MONITORING').length,
+      yellowPending:yellowOpen.filter(x=>attentionProgress(x)==='PENDING').length,
       resolvedAlerts:resolved.length,
       requiresHandover:handoverItems.length,
       abnormalToileting:abnormalToileting.length,
@@ -124,13 +127,13 @@ function buildContext(user,data,scopeInput={}){
     recentChanges:[...changes].sort((a,b)=>String(b.occurredAt||b.createdAt||'').localeCompare(String(a.occurredAt||a.createdAt||''))).slice(0,50).map(x=>({
       id:x.id,residentId:x.residentId,residentName:x.residentName,category:x.category,eventType:x.eventType,priority:x.priority,
       content:x.content,intervention:x.intervention,requiresHandover:!!x.requiresHandover,followUp:x.followUp,
-      attentionLevel:x.attentionLevel,attentionStatus:x.attentionStatus,occurredAt:x.occurredAt||x.createdAt,vitals:x.vitals||null
+      attentionLevel:x.attentionLevel,attentionStatus:x.attentionStatus,attentionProgress:attentionProgress(x),progressLabel:attentionProgressLabel(x),occurredAt:x.occurredAt||x.createdAt,vitals:x.vitals||null
     })),
-    openAlerts:[...redOpen,...yellowOpen].slice(0,50).map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,level:x.attentionLevel,content:x.content,occurredAt:x.occurredAt||x.createdAt})),
+    openAlerts:[...redOpen,...yellowOpen].slice(0,50).map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,level:x.attentionLevel,attentionProgress:attentionProgress(x),progressLabel:attentionProgressLabel(x),content:x.content,occurredAt:x.occurredAt||x.createdAt})),
     abnormalToileting:abnormalToileting.slice(0,30).map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,bowelStatus:x.bowelStatus,urineStatus:x.urineStatus,note:x.note,createdAt:x.createdAt})),
     handoverItems:handoverItems.slice(0,50).map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,followUp:x.followUp||'',attentionLevel:x.attentionLevel||null,occurredAt:x.occurredAt||x.createdAt})),
     latestVitals:[...latestVitalsByResident.values()].slice(0,50).map(x=>({residentId:x.residentId,residentName:x.residentName,occurredAt:x.occurredAt||x.createdAt,vitals:x.vitals})),
-    outstanding:list(outstanding).slice(0,50).map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,level:x.attentionLevel,content:x.content,occurredAt:x.occurredAt||x.createdAt}))
+    outstanding:list(outstanding).slice(0,50).map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,level:x.attentionLevel,attentionProgress:attentionProgress(x),progressLabel:attentionProgressLabel(x),content:x.content,occurredAt:x.occurredAt||x.createdAt}))
   };
 }
 
@@ -161,12 +164,12 @@ function vitalsText(v={}){
 function localDailyReport(context){
   const s=context.stats;
   const scopeLabel=rangeText(context.scope);
-  const alerts=context.openAlerts.slice(0,6).map(x=>`${x.level} ${x.residentName}: ${x.content}`).join(' | ');
+  const alerts=context.openAlerts.slice(0,6).map(x=>`${x.level} · ${x.progressLabel} · ${x.residentName}: ${x.content}`).join(' | ');
   const handover=context.handoverItems.slice(0,6).map(x=>`${x.residentName}: ${x.followUp||'chưa ghi nội dung ca sau'}`).join(' | ');
   const vitals=context.latestVitals.slice(0,6).map(x=>`${x.residentName}: ${vitalsText(x.vitals)}`).filter(x=>!x.endsWith(': ')).join(' | ');
   return [
     `Báo cáo ${scopeLabel}: ${s.shifts} ca, ${s.changes} biến động, ${s.vitalMeasurements} lần có chỉ số sinh tồn.`,
-    `Cảnh báo đang mở: ${s.redOpen} đỏ, ${s.yellowOpen} vàng; ${s.requiresHandover} mục cần bàn giao; ${s.abnormalToileting} ghi nhận tiêu/tiểu cần lưu ý.`,
+    `Cảnh báo đang mở: ${s.redOpen} đỏ, ${s.yellowOpen} vàng (${s.yellowPending} cần xử lý, ${s.yellowMonitoring} đang theo dõi); ${s.requiresHandover} mục cần bàn giao; ${s.abnormalToileting} ghi nhận tiêu/tiểu cần lưu ý.`,
     alerts?`Ưu tiên xử lý: ${alerts}.`:'Không có cảnh báo đỏ/vàng đang mở trong phạm vi báo cáo.',
     handover?`Bàn giao cần theo dõi: ${handover}.`:'Không có mục nào được đánh dấu cần bàn giao trong phạm vi báo cáo.',
     vitals?`Chỉ số gần nhất trong phạm vi: ${vitals}.`:''
@@ -180,7 +183,7 @@ function fallbackAnswer(question,context){
   if(/báo cáo|bao cao|tóm tắt|tom tat|tổng hợp|tong hop/.test(q))return localDailyReport(context);
   if(/cảnh báo|canh bao|đỏ|do\b|vàng|vang/.test(q)){
     if(!context.openAlerts.length)return `Trong ${scopeLabel}, không có cảnh báo đỏ/vàng đang mở trong phạm vi bạn được xem.`;
-    return `Trong ${scopeLabel} có ${s.redOpen} cảnh báo đỏ và ${s.yellowOpen} cảnh báo vàng đang mở. ${context.openAlerts.slice(0,10).map(x=>`${x.level} ${x.residentName}: ${x.content}`).join(' | ')}`;
+    return `Trong ${scopeLabel} có ${s.redOpen} cảnh báo đỏ và ${s.yellowOpen} cảnh báo vàng đang mở. ${context.openAlerts.slice(0,10).map(x=>`${x.level} · ${x.progressLabel} · ${x.residentName}: ${x.content}`).join(' | ')}`;
   }
   if(/bàn giao|ban giao|chưa xong|chua xong/.test(q)){
     return s.requiresHandover
@@ -245,7 +248,7 @@ async function callGeminiText(key,model,body){
 async function askGemini(context,message){
   const key=text(process.env.GEMINI_API_KEY);
   if(!key||geminiBlocked()||!publicAIProfile().enabled)return null;
-  const system='Bạn là trợ lý báo cáo ShiftCare Bình Mỹ. CHỈ dùng CONTEXT JSON. Không chẩn đoán, không bịa số, không suy diễn dữ liệu thiếu, không sửa hồ sơ. Phải tôn trọng đúng khoảng ngày/cơ sở/resident trong context. Ưu tiên cảnh báo đỏ/vàng, bàn giao, sinh hiệu bất thường và biến động gần nhất. Trả lời tiếng Việt rõ, ngắn, có số liệu đúng như context.';
+  const system='Bạn là trợ lý báo cáo ShiftCare Bình Mỹ. CHỈ dùng CONTEXT JSON. MONITORING là đang theo dõi, vẫn OPEN và chưa hoàn tất; chỉ RESOLVED mới là đã xử lý. Không chẩn đoán, không bịa số, không suy diễn dữ liệu thiếu, không sửa hồ sơ. Phải tôn trọng đúng khoảng ngày/cơ sở/resident trong context. Ưu tiên cảnh báo đỏ/vàng, bàn giao, sinh hiệu bất thường và biến động gần nhất. Trả lời tiếng Việt rõ, ngắn, có số liệu đúng như context.';
   const body={contents:[{role:'user',parts:[{text:`${system}\n\nCONTEXT JSON:\n${JSON.stringify(context)}\n\nYÊU CẦU:\n${message}`}]}],generationConfig:{temperature:Number(process.env.AI_TEMPERATURE||0.1),maxOutputTokens:Number(process.env.AI_MAX_TOKENS||900)}};
   let lastError=null;
   for(const model of geminiModelCandidates()){

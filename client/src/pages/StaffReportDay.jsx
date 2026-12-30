@@ -1,3 +1,4 @@
+import { attentionProgressLabel } from '../utils/attention-progress.js';
 import { displayLabel } from '../utils/display-labels';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -140,7 +141,7 @@ export default function StaffReportDay() {
                             <div className="day-activity-main">
                               <div className="day-activity-title">
                                 <b>{c.residentName || 'NCT'}</b>
-                                {c.attentionLevel && <span className={`activity-level ${c.attentionLevel}`}>{levelText(c.attentionLevel)}</span>}
+                                {c.attentionLevel && <span className={`activity-level ${c.attentionLevel}`}>{levelText(c.attentionLevel)} · {attentionProgressLabel(c)}</span>}
                               </div>
                               <small>{displayLabel('category', c.category)} · {displayLabel('event', c.eventType)}</small>
                               <p>{c.content || '—'}</p>

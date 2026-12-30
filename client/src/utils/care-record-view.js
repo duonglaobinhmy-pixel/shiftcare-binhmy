@@ -1,3 +1,4 @@
+import { attentionProgressLabel } from './attention-progress.js';
 import { displayLabel } from './display-labels.js';
 
 const ICONS = {
@@ -32,7 +33,7 @@ export function recordPresentation(row) {
   const alert = ['RED','YELLOW'].includes(row.attentionLevel) ? row.attentionLevel : null;
   const resolved = row.attentionStatus === 'RESOLVED';
   const tone = resolved ? 'done' : alert === 'RED' ? 'red' : alert === 'YELLOW' ? 'amber' : 'neutral';
-  const status = resolved ? 'Đã xử lý cảnh báo' : alert ? (row.attentionStatus === 'OPEN' ? 'Cần xử lý' : 'Có cảnh báo') : row.requiresHandover ? (row.followUpStatus==='RESOLVED'?'Đã xử lý bàn giao':'Cần bàn giao') : 'Đã ghi nhận';
+  const status = resolved ? 'Đã xử lý cảnh báo' : alert ? attentionProgressLabel(row) : row.requiresHandover ? (row.followUpStatus==='RESOLVED'?'Đã xử lý bàn giao':'Cần bàn giao') : 'Đã ghi nhận';
   return {
     title, priority:recordPriority(row), icon: ICONS[event] || vitalAlert?.[1] || ICONS[categories[0]] || 'note', tone, status,
     alertLabel: alert ? displayLabel('alert',alert) : null,

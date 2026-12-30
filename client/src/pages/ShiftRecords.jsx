@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
-const labels={roster:'NCT trong ca',residents:'NCT có biến động',entries:'Lượt ghi nhận',red:'Đỏ chưa xử lý',yellow:'Vàng chưa xử lý',handover:'Cần bàn giao'};
+const labels={roster:'NCT trong ca',residents:'NCT có biến động',entries:'Lượt ghi nhận',red:'Đỏ chưa xử lý',yellow:'Vàng chưa hoàn tất',handover:'Cần bàn giao'};
 export default function ShiftRecords(){
   const {id,filter}=useParams();
   const {can}=useAuth();

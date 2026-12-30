@@ -50,7 +50,7 @@ test('Detailed CSV translates codes while preserving every record, numeric value
   const column=name=>rows[0].indexOf(name),c=rows.find(r=>r[0]==='c1');
   assert.equal(c[column('Loại ca')],'Ca sáng');
   assert.equal(c[column('Mức cảnh báo')],'Đỏ');
-  assert.equal(c[column('Trạng thái cảnh báo')],'Chưa xử lý');
+  assert.equal(c[column('Trạng thái cảnh báo')],'Cần xử lý');
   assert.equal(c[column('Mạch')],0);
   assert.equal(c[column('Nội dung')],changes[0].content);
   for(const row of rows.slice(2))assert.equal(row[column('Tiêu')],'Bình thường');

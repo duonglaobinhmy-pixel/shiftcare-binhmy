@@ -1,15 +1,13 @@
-// Only text with a visible character is accepted; whitespace and invisible
-// Unicode/control/combining characters cannot satisfy a required field.
-const invisible=/[\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/gu;
+import { normalizeCareText, hasInitialAction } from './attention-progress.js';
+export { normalizeCareText };
 const blank=/[\p{White_Space}\p{Cf}\p{Cc}\p{M}]/gu;
-export function normalizeCareText(value){return typeof value==='string'?value.replace(invisible,'').replace(/\r\n?/g,'\n').trim():''}
-export function validateCareText(input={}, {partial=false}={}){
+export function validateCareText(input={}, {partial=false,allowPending=false}={}){
  const data={...input},errors={};
  for(const [key,label] of [['content','01 · Ghi nhận'],['intervention','02 · Xử lý / hành động đã thực hiện']]){
   if(partial&&!Object.prototype.hasOwnProperty.call(input,key))continue;
   const raw=input[key],text=normalizeCareText(raw);
-  if(typeof raw!=='string'||!text.replace(blank,''))errors[key]=`${label}: bắt buộc nhập nội dung, không được chỉ có dấu cách, xuống dòng hoặc ký tự trắng.`;
-  else if(text.length>2000)errors[key]=`${label}: tối đa 2000 ký tự.`;
+  if(text.length>2000)errors[key]=`${label}: tối đa 2000 ký tự.`;
+  else if((typeof raw!=='string'&&!(key==='intervention'&&allowPending&&raw===undefined)) || (key==='content'&&!text.replace(blank,'')) || (key==='intervention'&&!allowPending&&!hasInitialAction(text)))errors[key]=`${label}: cần nhập nội dung thực tế, không chỉ khoảng trắng hoặc nội dung giữ chỗ.`;
   data[key]=text;
  }
  return {data,errors,valid:!Object.keys(errors).length};

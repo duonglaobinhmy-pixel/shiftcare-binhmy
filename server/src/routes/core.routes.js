@@ -1,3 +1,4 @@
+import { deriveAttentionLevel, withAttentionProgress, hasInitialAction, normalizeCareText } from '../utils/attention-progress.js';
 import { carryForward, isEarlierShift, isPending } from '../services/carry-forward.service.js';
 import { shiftPageOptions, paginateShiftRows } from '../services/shift-pagination.service.js';
 import { Router } from 'express';
@@ -55,14 +56,9 @@ function currentShiftType(){
   const hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',hour12:false}).format(new Date()));
   return hour>=6&&hour<18?'MORNING':'NIGHT';
 }
-function attentionLevel(x){
-  if(x.vitals?.alertLevel==='RED'||x.eventType==='FALL'||x.categoryCodes?.includes('INCIDENT'))return'RED';
-  if(x.priority==='HIGH')return'RED';
-  if(x.vitals?.alertLevel==='YELLOW'||x.priority==='MEDIUM')return'YELLOW';
-  return null;
-}
+const attentionLevel=deriveAttentionLevel;
 function attentionStatus(x){return attentionLevel(x)?(x.attentionStatus==='RESOLVED'?'RESOLVED':'OPEN'):null}
-function withAttention(x){return{...x,attentionLevel:attentionLevel(x),attentionStatus:attentionStatus(x)}}
+function withAttention(x){return withAttentionProgress({...x,attentionLevel:attentionLevel(x),attentionStatus:attentionStatus(x)})}
 function isAttentionChange(x){return attentionLevel(x)!==null}
 // One active alert per resident; red outranks yellow, then newest observation wins.
 function prioritizeOutstanding(changes){
@@ -313,7 +309,7 @@ router.get('/dashboard',allowPermission('DASHBOARD.VIEW'),async(req,res)=>{
   const outstanding=prioritizeOutstanding(allVisibleChanges);
   const byCategory=changes.reduce((a,x)=>{for(const code of new Set(x.categoryCodes?.length?x.categoryCodes:[x.category]))a[code]=(a[code]||0)+1;return a},{});
   const shiftStatus=Object.entries(shifts.reduce((a,x)=>(a[x.status]=(a[x.status]||0)+1,a),{})).map(([status,count])=>({status,count}));
-  const alerts=outstanding.slice(0,50).map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,shiftId:x.shiftId,areaName:x.areaName||'',roomName:x.roomName||'',bedName:x.bedName||'',image:x.image||x.woundImages?.[0]?.dataUrl||'',level:x.attentionLevel,latestContent:x.content,latestAt:x.occurredAt||x.createdAt,vitals:x.vitals||null,branchName:x.branchName||'',requiresHandover:x.requiresHandover}));
+  const alerts=outstanding.slice(0,50).map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,shiftId:x.shiftId,areaName:x.areaName||'',roomName:x.roomName||'',bedName:x.bedName||'',image:x.image||x.woundImages?.[0]?.dataUrl||'',level:x.attentionLevel,attentionLevel:x.attentionLevel,attentionStatus:x.attentionStatus,attentionProgress:x.attentionProgress,intervention:x.intervention,latestContent:x.content,latestAt:x.occurredAt||x.createdAt,vitals:x.vitals||null,branchName:x.branchName||'',requiresHandover:x.requiresHandover}));
   // Only actual values count as measurements; empty vital objects are excluded.
   const vitalFields=['pulse','temperature','bpSys','bpDia','spo2','respiratoryRate','bloodGlucose','insulinDoseUnits'];
   const vitalReadings=changes.filter(x=>vitalFields.some(field=>x.vitals?.[field]!=null&&x.vitals[field]!==''))
@@ -321,7 +317,7 @@ router.get('/dashboard',allowPermission('DASHBOARD.VIEW'),async(req,res)=>{
     .map(x=>({id:x.id,shiftId:x.shiftId,residentId:x.residentId,residentName:x.residentName,
       branchId:x.branchId,branchName:x.branchName||'',areaName:x.areaName||'',roomName:x.roomName||'',bedName:x.bedName||'',
       occurredAt:x.occurredAt||x.createdAt,createdByName:x.createdByName||'',vitals:x.vitals,
-      attentionLevel:x.attentionLevel,attentionStatus:x.attentionStatus,content:x.content||'',intervention:x.intervention||'',
+      attentionLevel:x.attentionLevel,attentionStatus:x.attentionStatus,attentionProgress:x.attentionProgress,content:x.content||'',intervention:x.intervention||'',
       requiresHandover:!!x.requiresHandover,followUp:x.followUp||''}));
   const latestByResident=new Map();
   for(const row of vitalReadings){const key=JSON.stringify([String(row.branchId||''),String(row.residentId)]);if(!latestByResident.has(key))latestByResident.set(key,row)}
@@ -479,7 +475,7 @@ router.get('/shifts/:id/residents/:residentId/history',allowPermission('CARE.VIE
   res.json({success:true,data:{items,nextOffset:offset+limit<rows.length?offset+limit:null}});
 });
 router.post('/change-logs',allowPermission('CARE.CREATE'),async(req,res)=>{
-  const validation=validateCareText(req.body||{});
+  const validation=validateCareText(req.body||{},{allowPending:true});
   if(!validation.valid)return res.status(422).json({success:false,message:Object.values(validation.errors).join(' '),fields:validation.errors});
   const b=validation.data,s=await getStore(),shift=s.shifts.find(x=>x.id===b.shiftId);if(!shift||!canAccessShift(req.user,shift))return res.status(404).json({success:false,message:'Ca không hợp lệ hoặc bạn không thuộc ca trực'});const duplicate=b.clientRequestId&&s.changeLogs.find(x=>x.clientRequestId===b.clientRequestId&&x.createdBy===req.user.sub);if(duplicate)return res.json({success:true,data:withAttention(duplicate),duplicate:true});if(!careUnlocked(s,shift))return res.status(422).json({success:false,message:'Ca đã ký bàn giao nên bị khóa. Chỉ quản trị viên mới được sửa hoặc xóa bản ghi đã có; không được thêm mới.'});
   const allowedEvents=new Set(['OBSERVATION','FALL','PAIN','MEAL','RESPIRATORY','SKIN','BEHAVIOR','FAMILY','OTHER']);
@@ -496,9 +492,11 @@ router.post('/change-logs',allowPermission('CARE.CREATE'),async(req,res)=>{
   const performer=b.performerStaffId?(shift.assignedStaff||[]).find(x=>String(x.id)===String(b.performerStaffId)):null;
   if(b.performerStaffId&&!performer)return res.status(422).json({success:false,message:'Người thực hiện phải thuộc phân công của ca.'});
   const row={id:uuid(),performerStaffId:performer?.id||null,performerStaffName:performer?.fullName||'',clientRequestId:String(b.clientRequestId||''),shiftId:b.shiftId,residentId:b.residentId,residentName:inRoster.fullName||'',category:categoryCodes[0],categoryCodes,eventType:eventCodes[0],eventCodes,residentStatus,priority:['LOW','MEDIUM','HIGH'].includes(b.priority)?b.priority:'LOW',occurredAt:occurredAt.toISOString(),content:String(b.content).trim(),intervention:b.intervention||'',notifiedTo:b.notifiedTo||'',vitals,woundImages,requiresHandover:!!b.requiresHandover,followUp:b.followUp||'',branchId:shift.branchId,branchName:shift.branchName||'',areaId:inRoster.areaId||null,areaName:inRoster.areaName||'',roomName:inRoster.roomName||'',bedName:inRoster.bedName||'',image:inRoster.image||'',createdBy:req.user.sub,createdByName:req.user.fullName,createdAt:new Date().toISOString(),deleted:false};row.attentionLevel=attentionLevel(row);row.attentionStatus=row.attentionLevel?'OPEN':null;
+  const finalValidation=validateCareText(row,{allowPending:row.attentionLevel==='YELLOW'});
+  if(!finalValidation.valid)return res.status(422).json({success:false,message:Object.values(finalValidation.errors).join(' '),fields:finalValidation.errors});
   await updateStore(store=>{const currentShift=store.shifts.find(x=>x.id===row.shiftId);if(!currentShift||!canAccessShift(req.user,currentShift)||!careUnlocked(store,currentShift)){const error=new Error('Ca đã khóa hoặc không còn quyền ghi.');error.status=409;throw error}if(row.performerStaffId&&!(currentShift.assignedStaff||[]).some(x=>String(x.id)===String(row.performerStaffId))){const error=new Error('Phân công người thực hiện đã thay đổi.');error.status=409;throw error}const existing=row.clientRequestId&&store.changeLogs.find(x=>x.clientRequestId===row.clientRequestId&&x.createdBy===row.createdBy);if(existing){Object.assign(row,existing);return}const sr=store.shiftResidents.find(x=>x.shiftId===row.shiftId&&x.residentId===row.residentId);if(!sr||sr.bcareRosterState==='RETAINED')throw Object.assign(new Error('Danh sách NCT đã thay đổi. Vui lòng tải lại ca.'),{status:409});
   // Snapshot current location at commit time, not from an older client or cached read.
-  Object.assign(row,{residentName:sr.fullName||'',areaId:sr.areaId||null,areaName:sr.areaName||'',roomName:sr.roomName||'',bedName:sr.bedName||'',image:sr.image||''});store.changeLogs.unshift(row);sr.derivedStatus=row.requiresHandover?'REQUIRES_HANDOVER':'RECORDED_CHANGE'});if(vitals?.bloodGlucose!=null&&getPool())await getPool().query(`UPDATE care_glucose_schedules SET next_due_date=($2::date+interval_days),updated_at=NOW() WHERE resident_id=$1 AND enabled`,[row.residentId,dateVN(row.occurredAt)]);await audit(req.user,'CHANGE_CREATE','change_log',row.id,{residentId:row.residentId,category:row.category,priority:row.priority});if(row.attentionLevel==='RED')void notifyUrgentCreated(row).then(result=>result.sent&&audit(req.user,'TELEGRAM_URGENT_SENT','change_log',row.id,{messageId:result.messageId})).catch(error=>console.error('Telegram urgent alert failed:',error.message));res.status(201).json({success:true,data:row});
+  Object.assign(row,{residentName:sr.fullName||'',areaId:sr.areaId||null,areaName:sr.areaName||'',roomName:sr.roomName||'',bedName:sr.bedName||'',image:sr.image||''});store.changeLogs.unshift(row);sr.derivedStatus=row.requiresHandover?'REQUIRES_HANDOVER':'RECORDED_CHANGE'});if(vitals?.bloodGlucose!=null&&getPool())await getPool().query(`UPDATE care_glucose_schedules SET next_due_date=($2::date+interval_days),updated_at=NOW() WHERE resident_id=$1 AND enabled`,[row.residentId,dateVN(row.occurredAt)]);await audit(req.user,'CHANGE_CREATE','change_log',row.id,{residentId:row.residentId,category:row.category,priority:row.priority});if(row.attentionLevel==='RED')void notifyUrgentCreated(row).then(result=>result.sent&&audit(req.user,'TELEGRAM_URGENT_SENT','change_log',row.id,{messageId:result.messageId})).catch(error=>console.error('Telegram urgent alert failed:',error.message));res.status(201).json({success:true,data:withAttention(row)});
 });
 router.patch('/change-logs/:id',allowPermission('CARE.UPDATE'),async(req,res)=>{
   const b=req.body||{},s=await getStore(),old=s.changeLogs.find(x=>x.id===req.params.id&&!x.deleted);
@@ -513,7 +511,7 @@ router.patch('/change-logs/:id',allowPermission('CARE.UPDATE'),async(req,res)=>{
   if(!['IN_FACILITY','HOME_LEAVE','HOSPITAL'].includes(residentStatus)||!['LOW','MEDIUM','HIGH'].includes(priority))return res.status(422).json({success:false,message:'Trạng thái hoặc mức ưu tiên không hợp lệ.'});
   const occurredAt=b.occurredAt?new Date(b.occurredAt):new Date(old.occurredAt);
   if(Number.isNaN(occurredAt.getTime())||occurredAt.getTime()>Date.now()+5*60*1000)return res.status(422).json({success:false,message:'Thời điểm không hợp lệ.'});
-  const validation=validateCareText({content:Object.prototype.hasOwnProperty.call(b,'content')?b.content:old.content,intervention:Object.prototype.hasOwnProperty.call(b,'intervention')?b.intervention:old.intervention});
+  const validation=validateCareText({content:Object.prototype.hasOwnProperty.call(b,'content')?b.content:old.content,intervention:Object.prototype.hasOwnProperty.call(b,'intervention')?b.intervention:old.intervention},{allowPending:true});
   if(!validation.valid)return res.status(422).json({success:false,message:Object.values(validation.errors).join(' '),fields:validation.errors});
   let vitals=old.vitals,woundImages=old.woundImages;
   try{if(b.vitals!==undefined||b.insulin!==undefined)vitals=normalizeVitals(b.vitals,b.insulin);if(b.woundImages!==undefined)woundImages=sanitizeWoundImages(b.woundImages)}catch(e){return res.status(422).json({success:false,message:e.message})}
@@ -523,14 +521,16 @@ router.patch('/change-logs/:id',allowPermission('CARE.UPDATE'),async(req,res)=>{
   const next={...old,performerStaffId:performerId||null,performerStaffName:performer?.fullName||old.performerStaffName||'',category:categoryCodes[0],categoryCodes,residentStatus,priority,occurredAt:occurredAt.toISOString(),content:validation.data.content,intervention:validation.data.intervention,requiresHandover:typeof b.requiresHandover==='boolean'?b.requiresHandover:old.requiresHandover,followUp:String(b.followUp??old.followUp).trim(),vitals,woundImages,updatedBy:req.user.sub,updatedByName:req.user.fullName,updatedAt:new Date().toISOString()};
   if(b.insulin!==undefined)next.insulin=b.insulin;
   next.attentionLevel=attentionLevel(next);
+  const finalValidation=validateCareText(next,{allowPending:next.attentionLevel==='YELLOW'});
+  if(!finalValidation.valid)return res.status(422).json({success:false,message:Object.values(finalValidation.errors).join(' '),fields:finalValidation.errors});
   next.attentionStatus=next.attentionLevel?(old.attentionStatus==='RESOLVED'&&old.attentionLevel===next.attentionLevel?'RESOLVED':'OPEN'):null;
   await updateStore(store=>{const row=store.changeLogs.find(x=>x.id===old.id);if(!row)throw new Error('Bản ghi không còn tồn tại.');const currentShift=store.shifts.find(x=>x.id===row.shiftId);if(!currentShift||!careUnlocked(store,currentShift)){const error=new Error('Ca đã khóa; tải lại dữ liệu.');error.status=409;throw error}if((row.updatedAt||row.createdAt)!==(old.updatedAt||old.createdAt)||row.deleted){const error=new Error('Bản ghi đã được sửa trên thiết bị khác; tải lại trước khi lưu.');error.status=409;throw error}Object.assign(row,next)});
   await audit(req.user,'CHANGE_UPDATE','change_log',old.id,{residentId:old.residentId,priority:next.priority});
-  res.json({success:true,data:next});
+  res.json({success:true,data:withAttention(next)});
 });
 router.post('/change-logs/:id/resolve',allowPermission('CARE.UPDATE'),async(req,res)=>{
-  const note=String(req.body?.note||'').trim();
-  if(!note)return res.status(422).json({success:false,message:'Vui lòng ghi ngắn kết quả xử lý trước khi hoàn tất.'});
+  const note=normalizeCareText(req.body?.note);
+  if(!hasInitialAction(note))return res.status(422).json({success:false,message:'Vui lòng ghi ngắn kết quả xử lý trước khi hoàn tất.'});
   const targetId=String(req.body?.targetShiftId||'');
   let found,duplicate=false;
   await updateStore(store=>{
@@ -561,8 +561,8 @@ router.post('/change-logs/:id/resolve',allowPermission('CARE.UPDATE'),async(req,
   res.json({success:true,data:withAttention(found)});
 });
 router.patch('/change-logs/:id/resolution',allowPermission('CARE.UPDATE'),async(req,res)=>{
-  const note=String(req.body?.note||'').trim(),reason=String(req.body?.reason||'').trim();
-  if(!note||note.length>2000||!reason||reason.length>1000||typeof req.body?.expectedNote!=='string')
+  const note=normalizeCareText(req.body?.note),reason=String(req.body?.reason||'').trim();
+  if(!hasInitialAction(note)||!reason||reason.length>1000||typeof req.body?.expectedNote!=='string')
     return res.status(422).json({success:false,message:'Cần kết quả xử lý (tối đa 2000 ký tự), lý do sửa và phiên bản kết quả đã đọc.'});
   let result,previousNote;
   await updateStore(store=>{
@@ -581,7 +581,7 @@ router.patch('/change-logs/:id/resolution',allowPermission('CARE.UPDATE'),async(
   await audit(req.user,'CHANGE_RESOLUTION_UPDATE','change_log',result.id,{previousNote,note,reason,resolvedInShiftId:result.resolvedInShiftId||result.shiftId});
   res.json({success:true,data:result});
 });
-router.post('/change-logs/:id/restore',allowPermission('CARE.DELETE'),async(req,res)=>{if(req.user.role!=='ADMIN')return res.status(403).json({success:false,message:'Chỉ quản trị viên được khôi phục bản ghi.'});let found=null;await updateStore(store=>{found=store.changeLogs.find(x=>x.id===req.params.id);if(found){found.deleted=false;found.restoredBy=req.user.sub;found.restoredAt=new Date().toISOString()}});if(!found)return res.status(404).json({success:false,message:'Không tìm thấy bản ghi'});await audit(req.user,'CHANGE_RESTORE','change_log',found.id);res.json({success:true,data:found})});
+router.post('/change-logs/:id/restore',allowPermission('CARE.DELETE'),async(req,res)=>{if(req.user.role!=='ADMIN')return res.status(403).json({success:false,message:'Chỉ quản trị viên được khôi phục bản ghi.'});let found=null;await updateStore(store=>{found=store.changeLogs.find(x=>x.id===req.params.id);if(found){found.deleted=false;found.restoredBy=req.user.sub;found.restoredAt=new Date().toISOString()}});if(!found)return res.status(404).json({success:false,message:'Không tìm thấy bản ghi'});await audit(req.user,'CHANGE_RESTORE','change_log',found.id);res.json({success:true,data:withAttention(found)})});
 router.delete('/change-logs/:id',allowPermission('CARE.DELETE'),async(req,res)=>{if(req.user.role!=='ADMIN')return res.status(403).json({success:false,message:'Chỉ quản trị viên được xóa bản ghi chăm sóc.'});const reason=String(req.body?.reason||'').trim();if(!reason)return res.status(422).json({success:false,message:'Quản trị viên phải nhập lý do xóa để lưu nhật ký hệ thống.'});let found=null;await updateStore(store=>{found=store.changeLogs.find(x=>x.id===req.params.id);if(found){found.deleted=true;found.deletedAt=new Date().toISOString();found.deletedBy=req.user.sub;found.deleteReason=reason}});if(!found)return res.status(404).json({success:false,message:'Không tìm thấy bản ghi'});await audit(req.user,'CHANGE_SOFT_DELETE','change_log',found.id,{reason});res.json({success:true})});
 
 router.post('/toileting-logs',allowPermission('CARE.CREATE'),async(req,res)=>{
