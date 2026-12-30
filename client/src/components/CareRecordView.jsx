@@ -73,8 +73,21 @@ export function CareRecordDrawer({row,onClose,children,carried=false,roster=[]})
     };
   },[]);
   const urgent=row.vitals?.urgent;
-  return createPortal(<dialog className="sc-record-drawer" ref={ref} aria-labelledby={titleId}
-    onCancel={e=>{e.preventDefault();onClose()}}>
+  return createPortal(<dialog className="sc-record-drawer"
+    ref={ref} aria-labelledby={titleId}
+    onCancel={e=>{e.preventDefault();onClose()}}
+    onClick={e=>{
+      if(e.target !== e.currentTarget) return;
+  
+      const rect = e.currentTarget.getBoundingClientRect();
+  
+      if(
+        e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom
+      ) onClose();
+    }}>
     <header className="sc-record-drawer-head">
       <span className={"sc-record-icon sc-event-"+meta.icon}><CareIcon name={meta.icon} size={25}/></span>
       <div><span className="sc-record-meta">Chi tiết ghi nhận</span><h2 id={titleId}>{meta.title}</h2></div>
