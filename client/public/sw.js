@@ -1,4 +1,4 @@
-const CACHE = 'shiftcare-shell-v12-voice-bcare-r8';
+const CACHE = 'shiftcare-shell-v12-performance-r9';
 const CORE = ['/', '/index.html', '/manifest.webmanifest', '/logo-binhmy.jpg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -29,7 +29,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  if (url.origin === self.location.origin) {
+  if (url.origin === self.location.origin && (url.pathname.startsWith('/assets/') || CORE.includes(url.pathname))) {
     event.respondWith(
       caches.match(req).then(cached => cached || fetch(req).then(res => {
         if (res && res.status === 200) {

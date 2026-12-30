@@ -1,7 +1,7 @@
 import CareIcon from './CareIcon';
 import { displayLabel } from '../utils/display-labels';
-import { useEffect, useMemo, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { Component, Suspense, useEffect, useMemo, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PWAStatus from './PWAStatus';
 import AlertBell from './AlertBell';
@@ -20,7 +20,14 @@ const MENU_ITEMS=[
   {to:'/technical-reports',label:'Báo cáo kỹ thuật',permission:'SYSTEM.VIEW',icon:'chart',adminOnly:true}
 ];
 
+class RouteBoundary extends Component {
+  constructor(props){super(props);this.state={failed:false}}
+  static getDerivedStateFromError(){return {failed:true}}
+  render(){return this.state.failed?<div className="panel error" role="alert">Không mở được chức năng. Nếu hệ thống vừa cập nhật, hãy tải lại trang.<button type="button" className="secondary" onClick={()=>window.location.reload()}>Tải lại trang</button></div>:this.props.children}
+}
+
 export default function Layout(){
+  const location=useLocation();
   const {user,logout,can}=useAuth();
   const [collapsed,setCollapsed]=useState(()=>{try{return window.matchMedia?.('(max-width: 900px)')?.matches||localStorage.getItem('shiftcare_sidebar_collapsed')==='1'}catch{return false}});
   const visibleMenus=useMemo(()=>MENU_ITEMS.filter(item=>!(user?.role==='CSKH'&&item.to==='/cskh')&&(!item.adminOnly||user?.role==='ADMIN')&&can(item.permission)).map(item=>user?.role==='CSKH'&&item.to==='/users'?{...item,label:'Nhân sự cơ sở'}:item),[can,user?.role]);
@@ -60,7 +67,7 @@ export default function Layout(){
     </aside>
     <main className="app-main">
       <header className="app-topbar"><button type="button" className="mobile-menu-toggle" onClick={()=>setCollapsed(v=>!v)} aria-label="Trình đơn"><CareIcon name="menu"/></button><div className="app-topbar-right"><PWAStatus/><AlertBell/></div></header>
-      <div className="app-content-scroll"><Outlet/></div>
+      <div className="app-content-scroll"><RouteBoundary key={location.pathname}><Suspense fallback={<div className="page-loading" role="status"><div className="page-loading-card"><span className="loading-spinner"/><b>Đang mở chức năng…</b></div></div>}><Outlet/></Suspense></RouteBoundary></div>
     </main>
     <AIChat/>
   </div>;

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, setToken } from '../services/api';
+import { api, getToken, setToken } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -54,9 +54,10 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(false);
 
   const saveUser = useCallback(next => {
-    setUser(next);
-    if (next) localStorage.setItem('shiftcare_user', JSON.stringify(next));
-    else localStorage.removeItem('shiftcare_user');
+    const serialized=next?JSON.stringify(next):null;
+    setUser(current=>JSON.stringify(current)===JSON.stringify(next)?current:next);
+    if (serialized && localStorage.getItem('shiftcare_user')!==serialized) localStorage.setItem('shiftcare_user',serialized);
+    else if(!serialized) localStorage.removeItem('shiftcare_user');
   }, []);
 
   async function login(username, password) {
@@ -77,8 +78,10 @@ export function AuthProvider({ children }) {
   }, [saveUser]);
 
   const refreshUser = useCallback(async () => {
-    if (!localStorage.getItem('shiftcare_token')) return null;
+    const token=getToken();
+    if(!token)return null;
     const r = await api.me();
+    if(getToken()!==token)return null;
     const next = r.user || r.data || null;
     if (!next) throw new Error('Không đọc được thông tin tài khoản.');
     saveUser(next);
@@ -86,12 +89,12 @@ export function AuthProvider({ children }) {
   }, [saveUser]);
 
   useEffect(() => {
-    if (user) refreshUser().catch(logout);
+    if (user) { const token=getToken(); refreshUser().catch(e=>{if(getToken()===token && [401,403].includes(e.status))logout()}); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Permissions can change while a shared iPad session remains signed in.
   useEffect(()=>{
-    const refresh=()=>{if(localStorage.getItem('shiftcare_token'))refreshUser().catch(e=>{if(e.status===401)logout()})};
+    const refresh=()=>{const token=getToken();if(token)refreshUser().catch(e=>{if(getToken()===token&&[401,403].includes(e.status))logout()})};
     const visible=()=>{if(document.visibilityState==='visible')refresh()};
     window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',visible);
     return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',visible)};

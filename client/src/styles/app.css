@@ -293,7 +293,6 @@ html,body,#root{height:100%;overflow:hidden}.app-shell{height:100dvh;min-height:
   .modal{padding:10px!important;align-items:center}
   .modal-card,.modal-card.wide,.entry-modal{width:min(96vw,900px)!important;max-width:96vw!important;max-height:92dvh!important;margin:0!important}
   .entry-modal-body,.modal-body{min-width:0!important;overflow-x:hidden!important}
-  .ai-panel{max-width:calc(100vw - 20px)}
 }
 
 @media (max-width: 760px){
@@ -314,7 +313,6 @@ html,body,#root{height:100%;overflow:hidden}.app-shell{height:100dvh;min-height:
   .entry-modal-body{padding:0 14px 14px!important}
   .entry-modal-body .form-grid{grid-template-columns:1fr!important}
   .resident-vital-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
-  .ai-panel{right:6px!important;width:calc(100vw - 12px)!important}
 }
 
 @media (max-width: 560px){

@@ -10,13 +10,4 @@
 .sc-avatar-editor-actions{display:flex;flex-wrap:wrap;gap:8px}
 .sc-avatar-editor-actions button{min-height:44px;display:inline-flex;align-items:center;gap:6px}
 .sc-avatar-notice{color:#166448!important}
-.ai-fab.sc-ai-launcher{width:78px;height:78px;position:fixed;display:flex;align-items:center;justify-content:center;padding:5px;border-radius:50%;background:#14664c;box-shadow:0 5px 19px #153c3450}
-.sc-ai-launcher .sc-ai-avatar{width:66px;height:66px;font-size:33px}
-.sc-ai-launcher .sc-ai-tag{position:absolute;bottom:0;right:-2px;border-radius:10px;padding:3px 7px;color:white;background:#16463c;border:2px solid white;font-size:11px;line-height:1.2}
-.ai-panel.sc-ai-panel{bottom:108px}
-.ai-head .sc-ai-heading{display:flex;align-items:center;gap:12px;min-width:0}
-.sc-ai-heading .sc-ai-avatar{width:66px;height:66px}
-.sc-ai-heading-text{min-width:0;overflow-wrap:anywhere}
-@media(max-width:600px){.sc-ai-avatar-editor{flex-direction:column;align-items:stretch;padding:16px;gap:12px}.sc-ai-avatar-preview{width:148px;height:148px;align-self:center}.ai-fab.sc-ai-launcher{width:68px;height:68px}.sc-ai-launcher .sc-ai-avatar{width:56px;height:56px}.ai-panel.sc-ai-panel{bottom:94px;max-height:calc(100dvh - 110px)}}
-.ai-panel.sc-ai-panel{bottom:calc(108px + env(safe-area-inset-bottom));height:min(650px,calc(100dvh - 128px - env(safe-area-inset-bottom)))}
-@media(max-width:600px){.ai-panel.sc-ai-panel{bottom:calc(94px + env(safe-area-inset-bottom));height:calc(100dvh - 110px - env(safe-area-inset-bottom))}}
+@media(max-width:600px){.sc-ai-avatar-editor{flex-direction:column;align-items:stretch;padding:16px;gap:12px}.sc-ai-avatar-preview{width:148px;height:148px;align-self:center}}

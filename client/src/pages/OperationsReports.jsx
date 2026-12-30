@@ -9,8 +9,28 @@ const dash=value=>value===null||value===undefined?'Không áp dụng':value;
 export default function OperationsReports({customer=false,initialGroup='zone'}){
   const {user,can}=useAuth();const [draft,setDraft]=useState({branchId:user.branchId||'',period:'day',date:todayVN(),from:todayVN(),to:todayVN(),zoneId:'',floorId:'',shiftType:'',staffId:'',timeBasis:'businessDate',attribution:'performer',groupBy:initialGroup}),[applied,setApplied]=useState({branchId:user.branchId||'',period:'day',date:todayVN(),from:todayVN(),to:todayVN(),zoneId:'',floorId:'',shiftType:'',staffId:'',timeBasis:'businessDate',attribution:'performer',groupBy:initialGroup}),[meta,setMeta]=useState(null),[data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[residentId,setResident]=useState(''),[cursor,setCursor]=useState('0');const generation=useRef(0);
   useEffect(()=>{let active=true;setMeta(null);const run=async()=>{if(draft.branchId){const m=await operations('/operations/bootstrap',{query:{branchId:draft.branchId}});if(active)setMeta(m)}else{const r=await api.branches();if(active)setMeta({branches:r.data,zones:[],floors:[],staff:[]})}};run().catch(e=>active&&setError(e.message));return()=>{active=false}},[draft.branchId]);
-  useEffect(()=>{if(!applied)return;const token=++generation.current;setBusy(true);setError('');setData(null);operations(customer?'/cskh/daily':'/reporting/overview',{query:{...applied,cursor,limit:100}}).then(r=>{if(token===generation.current){setData(r);setBusy(false)}}).catch(e=>{if(token===generation.current){setError(e.message);setBusy(false)}})},[applied,cursor,customer]);
-  useEffect(()=>{if(!applied||applied.to&&applied.to<todayVN())return;const timer=setInterval(()=>{const token=++generation.current;operations(customer?'/cskh/daily':'/reporting/overview',{query:{...applied,cursor,limit:100}}).then(r=>{if(token===generation.current)setData(r)}).catch(e=>{if(token===generation.current)setError(`Mất đồng bộ: ${e.message}`)})},15000);return()=>clearInterval(timer)},[applied,cursor,customer]);
+  useEffect(()=>{
+    if(!applied){setBusy(false);return}
+    const token=++generation.current,controller=new AbortController();
+    let active=true,timer;
+    const live=()=>active&&token===generation.current;
+    async function load(initial=false){
+      if(!live())return;
+      if(initial){setBusy(true);setError('');setData(null)}
+      try{
+        const result=await operations(customer?'/cskh/daily':'/reporting/overview',{query:{...applied,cursor,limit:100},signal:controller.signal});
+        if(live()){setData(result);setError('')}
+      }catch(e){if(live())setError(initial?e.message:`Mất đồng bộ: ${e.message}`)}
+      finally{
+        if(live()){
+          if(initial)setBusy(false);
+          if(!(applied.period==='custom'&&applied.to&&applied.to<todayVN())&&!(applied.period==='day'&&applied.date<todayVN()))timer=setTimeout(()=>load(),15000);
+        }
+      }
+    }
+    load(true);
+    return()=>{active=false;clearTimeout(timer);controller.abort()};
+  },[applied,cursor,customer]);
   const set=key=>e=>setDraft(v=>({...v,[key]:e.target.value}));
   function apply(e){e?.preventDefault();setResident('');setCursor('0');setApplied({...draft})}
   async function exportCsv(){setBusy(true);try{await downloadReport({...applied,cutoff:data.asOf,expectedFingerprint:data.fingerprint})}catch(e){setError(e.message)}finally{setBusy(false)}}

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { assistantViewport } from '../utils/assistant-viewport';
 import { useLocation } from 'react-router-dom';
 import AIAvatar,{useAssistantAvatar,AI_PROFILE_UPDATED} from './AIAvatar';
 import { api } from '../services/api';
@@ -44,6 +46,17 @@ export default function AIChat(){
   const location=useLocation();
   const scope=useMemo(()=>scopeFromLocation(location),[location.pathname,location.search]);
   const [open,setOpen]=useState(false);
+  const [viewport,setViewport]=useState(()=>assistantViewport(window));
+  useEffect(()=>{
+    let frame=0;
+    function update(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>setViewport(assistantViewport(window)))}
+    const vv=window.visualViewport;
+    window.addEventListener('resize',update);
+    vv?.addEventListener('resize',update);vv?.addEventListener('scroll',update);
+    update();
+    return()=>{cancelAnimationFrame(frame);window.removeEventListener('resize',update);vv?.removeEventListener('resize',update);vv?.removeEventListener('scroll',update)};
+  },[]);
+  const messagesRef=useRef(null);
   const [text,setText]=useState('');
   const [rows,setRows]=useState([{role:'assistant',content:'Chào bạn. Tôi đọc cơ sở dữ liệu theo đúng phạm vi trang báo cáo hiện tại và quyền tài khoản; tôi không tự sửa hồ sơ.'}]);
   const [busy,setBusy]=useState(false);
@@ -155,13 +168,14 @@ export default function AIChat(){
     setRows([{role:'assistant',content:status?.profile?.greeting||'Xin chào! Tôi hỗ trợ theo phạm vi được cấp quyền.'}]);
     setText('');
   }
+  useEffect(()=>{if(open&&messagesRef.current)messagesRef.current.scrollTop=messagesRef.current.scrollHeight},[open,rows,busy]);
   const mood=status?.profile?.personality;
   const aiLabel=status?.geminiAvailable?'Gemini + cơ sở dữ liệu':'Báo cáo nội bộ từ cơ sở dữ liệu';
 
   if(status?.profile?.enabled===false)return null;
-  return <>
+  return createPortal(<div className="sc-ai-viewport" data-open={open} data-short={viewport.short} style={viewport.style}>
     <button type="button" className="ai-fab sc-ai-launcher" aria-label={open?'Đóng trợ lý AI':'Mở trợ lý AI'} aria-expanded={open} onClick={()=>open?closeChat():setOpen(true)}><AIAvatar image={avatar.image} emoji={status?.profile?.avatar}/><span className="sc-ai-tag">AI</span></button>
-    {open&&<div className="ai-panel sc-ai-panel">
+    {open&&<div className="ai-panel sc-ai-panel" role="dialog" aria-label="Trợ lý ShiftCare">
       <div className="ai-head">
         <div className="sc-ai-heading">
           <span className="sc-ai-avatar-mood"><AIAvatar image={avatar.image} emoji={status?.profile?.avatar}/>{mood&&<span className="sc-ai-avatar-mood-badge" title={mood.label} aria-hidden="true">{mood.emoji}</span>}</span><div className="sc-ai-heading-text">
@@ -169,10 +183,10 @@ export default function AIChat(){
           <small>Chỉ đọc • theo quyền tài khoản</small>
           {mood&&<small className="sc-ai-mood-pill">{mood.emoji} {mood.label}</small>}
           <small>Phạm vi: {scopeLabel(scope)}</small>
-          <small>{aiLabel}</small>
-          {status?.geminiWarning&&<small>{status.geminiWarning}</small>}
+          <small className="sc-ai-secondary-meta">{aiLabel}</small>
+          {status?.geminiWarning&&<small className="sc-ai-secondary-meta">{status.geminiWarning}</small>}
         </div></div>
-        <button type="button" aria-label="Đóng trợ lý AI" className="secondary" onClick={closeChat}>×</button>
+        <button type="button" aria-label="Đóng trợ lý AI" className="secondary sc-ai-close" onClick={closeChat}>×</button>
       </div>
 
       <div className="ai-quick">
@@ -181,7 +195,7 @@ export default function AIChat(){
         {QUICK.map(q=><button className="secondary" key={q} disabled={busy||voicePhase!=='idle'} onClick={()=>ask(q)}>{q}</button>)}
       </div>
 
-      <div className="ai-messages">
+      <div className="ai-messages" ref={messagesRef}>
         {rows.map((m,i)=><div key={i} className={`ai-msg ${m.role}`}>
           {m.aside&&<div className="sc-ai-personality-aside" data-mood={m.personality?.id}><span aria-hidden="true">{m.personality?.emoji}</span><span>{m.aside}</span></div>}
           <div>{m.content}</div>
@@ -204,5 +218,5 @@ export default function AIChat(){
         </div>
       </div>
     </div>}
-  </>;
+  </div>,document.body);
 }

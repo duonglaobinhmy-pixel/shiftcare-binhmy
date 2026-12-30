@@ -8,7 +8,7 @@ const shiftLabel=s=>[s.shiftDate,s.shiftType==='MORNING'?'Ca sáng':'Ca tối',s
 export default function BCareRosterSync({disabled,setParentBusy}){
   const [options,setOptions]=useState([]),[shiftId,setShiftId]=useState('');
   const [message,setMessage]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[starting,setStarting]=useState(false),[status,setStatus]=useState(null);
-  const active=useRef(false),mounted=useRef(false),polling=useRef(false);
+  const active=useRef(false),mounted=useRef(false),polling=useRef(false),lastStatus=useRef(null);
   const groups=new Map();
   for(const s of options){const key=s.branchId||s.branchName||'Khác';if(!groups.has(key))groups.set(key,{name:s.branchName||key,shifts:[]});groups.get(key).shifts.push(s)}
   const running=!!status?.running;
@@ -24,16 +24,17 @@ export default function BCareRosterSync({disabled,setParentBusy}){
     finally{active.current=false;if(mounted.current)setLoading(false)}
   }
   async function refreshStatus(){
-    if(polling.current)return;
+    if(polling.current)return lastStatus.current;
     polling.current=true;
-    try{const r=await api.rosterSyncStatus();if(mounted.current)setStatus(r.data)}
-    catch(e){if(mounted.current){setStatus(null);setError(e.message)}}
+    try{const r=await api.rosterSyncStatus();if(mounted.current){lastStatus.current=r.data;setStatus(r.data)}}
+    catch(e){if(mounted.current){lastStatus.current=null;setStatus(null);setError(e.message)}}
     finally{polling.current=false}
+    return lastStatus.current;
   }
   useEffect(()=>{
-    let timer;mounted.current=true;load();
-    async function poll(){await refreshStatus();if(mounted.current)timer=setTimeout(poll,3000)}
-    poll();return()=>{mounted.current=false;clearTimeout(timer)};
+    let timer,cancelled=false;mounted.current=true;load();
+    async function poll(){const next=await refreshStatus();if(!cancelled)timer=setTimeout(poll,next?.running?3000:15000)}
+    poll();return()=>{cancelled=true;mounted.current=false;clearTimeout(timer)};
   },[]);
   async function sync(all){
     if(disabled||active.current||running||!status||(!all&&!shiftId))return;

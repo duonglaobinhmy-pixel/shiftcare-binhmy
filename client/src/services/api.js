@@ -1,44 +1,56 @@
+import { createReadDeadline, singleFlight } from '../utils/read-deadline';
 import { addOutbox } from '../utils/outbox';
 import { requireCareText } from '../utils/care-text-validation';
 const API='/api';
 export function getToken(){return localStorage.getItem('shiftcare_token')||''}
 export function setToken(v){if(v)localStorage.setItem('shiftcare_token',v);else localStorage.removeItem('shiftcare_token')}
-async function request(path,options={}){
-  const headers={...(options.headers||{})};
-  if(!(options.body instanceof FormData))headers['Content-Type']='application/json';
-
+export async function request(path,options={}){
+  const {readTimeoutMs=30000,...fetchOptions}=options;
+  const headers={...(fetchOptions.headers||{})};
+  if(!(fetchOptions.body instanceof FormData))headers['Content-Type']='application/json';
   const token=getToken();
   if(token)headers.Authorization=`Bearer ${token}`;
-
-  const res=await fetch(`${API}${path}`,{
-    ...options,
-    headers,
-    body:options.body&&!(options.body instanceof FormData)&&typeof options.body!=='string'
-      ?JSON.stringify(options.body)
-      :options.body
-  });
-
-  const data=await res.json().catch(()=>({message:`HTTP ${res.status}`}));
-
-  if(!res.ok){
-    const detail=typeof data?.error==='string'?data.error:data?.error?.message;
-    const error=new Error(data?.message||detail||`HTTP ${res.status}`);
-    error.status=res.status;
-    error.payload=data;
+  const method=String(fetchOptions.method||'GET').toUpperCase();
+  const deadline=['GET','HEAD'].includes(method)?createReadDeadline(fetchOptions.signal,readTimeoutMs):null;
+  try{
+    const res=await fetch(`${API}${path}`,{
+      ...fetchOptions,
+      ...(deadline?{signal:deadline.signal}:{}),
+      headers,
+      body:fetchOptions.body&&!(fetchOptions.body instanceof FormData)&&typeof fetchOptions.body!=='string'
+        ?JSON.stringify(fetchOptions.body):fetchOptions.body
+    });
+    const data=await res.json().catch(error=>{
+      if(deadline?.signal.aborted||fetchOptions.signal?.aborted)throw error;
+      return {message:`HTTP ${res.status}`};
+    });
+    if(!res.ok){
+      const detail=typeof data?.error==='string'?data.error:data?.error?.message;
+      const error=new Error(data?.message||detail||`HTTP ${res.status}`);
+      error.status=res.status;
+      error.payload=data;
+      throw error;
+    }
+    return data;
+  }catch(error){
+    if(deadline?.expired){
+      const timeout=new Error('Mất quá nhiều thời gian tải dữ liệu. Kiểm tra kết nối mạng rồi thử tải lại.');
+      timeout.code='READ_TIMEOUT';timeout.status=408;throw timeout;
+    }
     throw error;
-  }
-
-  return data;
+  }finally{deadline?.dispose()}
 }
+const readMe=singleFlight(()=>request('/auth/me'));
+const readAIStatus=singleFlight(()=>request('/ai/status'));
 async function writeWithQueue(kind,path,body,opts={}){try{return await request(path,{method:'POST',body})}catch(e){if(!opts.skipQueue&&!navigator.onLine){addOutbox({kind,payload:body});return{success:true,queued:true,data:{offline:true}}}throw e}}
 const rangeQs=(from='',to='',extra={})=>{const q=new URLSearchParams();if(from)q.set('from',from);if(to)q.set('to',to);Object.entries(extra||{}).forEach(([k,v])=>{if(v)q.set(k,v)});return q.toString()?`?${q}`:''};
 export const api={
  settings:()=>request('/settings'),saveAssistantAvatar:image=>request('/settings/assistant-avatar',{method:'PUT',body:{image}}),removeAssistantAvatar:()=>request('/settings/assistant-avatar',{method:'DELETE'}),saveSettings:values=>request('/settings',{method:'PUT',body:{values}}),testSettings:type=>request('/settings/test/'+type,{method:'POST',body:{}}),technicalReport:()=>request('/settings/report'),
- login:(body)=>request('/auth/login',{method:'POST',body}),me:()=>request('/auth/me'),
+ login:(body)=>request('/auth/login',{method:'POST',body}),me:()=>readMe(getToken()),
  repairUnconfirmedShift:(id)=>request(`/shifts/${encodeURIComponent(id)}/repair-unconfirmed`,{method:'POST',body:{}}),
  shiftHistory:(filters={})=>request(`/shift-history?${new URLSearchParams(filters)}`),shiftHistoryDetail:(id)=>request(`/shift-history/${encodeURIComponent(id)}`),residentShiftHistory:(shiftId,residentId)=>request(`/shift-history/${encodeURIComponent(shiftId)}/resident/${encodeURIComponent(residentId)}`),
- dashboard:(date='')=>request(`/dashboard${date?`?date=${encodeURIComponent(date)}`:''}`),
- alertCounts:()=>request('/dashboard/alert-counts'),
+ dashboard:(date='',options={})=>request(`/dashboard${date?`?date=${encodeURIComponent(date)}`:''}`,options),
+ alertCounts:()=>request('/dashboard/alert-counts',{cache:'no-store'}),
  careProfile:(id,branchId,days=30)=>request(`/care-profile/${encodeURIComponent(id)}?${new URLSearchParams({branchId,days})}`),
  residents:(body)=>request('/bcare/residents',{method:'POST',body}),diagnostics:()=>request('/bcare/diagnostics'),branches:()=>request('/bcare/branches'),locations:(branchId)=>request(`/bcare/locations?branchId=${encodeURIComponent(branchId||'')}`),
  activeShiftForResident:(residentId)=>request(`/residents/${residentId}/open-shift`),ensureShiftForResident:(resident)=>request(`/residents/${resident.id}/ensure-open-shift`,{method:'POST',body:{resident}}),
@@ -48,5 +60,5 @@ export const api={
  reports:(from='',to='',branchId='')=>request(`/reports${rangeQs(from,to,{branchId})}`),staffReports:(from='',to='',branchId='')=>request(`/reports/staff${rangeQs(from,to,{branchId})}`),staffCalendar:(from='',to='',branchId='',staffId='')=>request(`/reports/staff/calendar${rangeQs(from,to,{branchId,staffId})}`),staffReportDay:(date='',branchId='',staffId='')=>request(`/reports/staff/day${rangeQs(date,date,{branchId,staffId,date})}`),residentCareHistory:(shiftId,residentId,offset=0)=>request(`/shifts/${encodeURIComponent(shiftId)}/residents/${encodeURIComponent(residentId)}/history?offset=${offset}`),residentMedicalReport:(residentId,from='',to='',branchId='',allHistory=false)=>request(`/reports/resident/${encodeURIComponent(residentId)}${rangeQs(from,to,{branchId,...(allHistory?{allHistory:'1'}:{})})}`),
  audit:()=>request('/audit-logs'),users:()=>request('/users'),staff:(branchId='')=>request(`/users/staff${branchId?`?branchId=${encodeURIComponent(branchId)}`:''}`),createStaff:(body)=>request('/users/staff',{method:'POST',body}),importStaff:(body)=>request('/users/staff/import',{method:'POST',body}),updateStaff:(id,body)=>request(`/users/staff/${id}`,{method:'PATCH',body}),deleteStaff:(id,reason)=>request(`/users/staff/${id}`,{method:'DELETE',body:{reason}}),createUser:(body)=>request('/users',{method:'POST',body}),updateUser:(id,body)=>request(`/users/${id}`,{method:'PATCH',body}),deactivateUser:(id)=>request(`/users/${id}`,{method:'DELETE'}),activateUser:(id)=>request(`/users/${id}/activate`,{method:'POST',body:{}}),deleteUserPermanent:(id,confirmUsername)=>request(`/users/${id}/permanent`,{method:'DELETE',body:{confirmUsername}}),
  medicationOrders:()=>request('/medication/orders'),createMedicationOrder:(body)=>request('/medication/orders',{method:'POST',body}),updateMedicationOrder:(id,body)=>request(`/medication/orders/${id}`,{method:'PATCH',body}),deleteMedicationOrder:(id,reason)=>request(`/medication/orders/${id}`,{method:'DELETE',body:{reason}}),stopMedicationOrder:(id,reason)=>request(`/medication/orders/${id}/stop`,{method:'POST',body:{reason}}),administerMedication:(id,body)=>request(`/medication/orders/${id}/administer`,{method:'POST',body}),medicationReport:(from='',to='')=>request(`/medication/report${rangeQs(from,to)}`),
- aiStatus:()=>request('/ai/status'),aiAvatar:()=>request('/ai/avatar'),aiReport:(scope={},interactionCount=1)=>request(`/ai/report${rangeQs(scope.from||'',scope.to||'',{branchId:scope.branchId||'',page:scope.page||'',residentId:scope.residentId||'',interactionCount})}`),aiChat:(input,scope={},interactionCount=1)=>{const message=typeof input==='string'?input:String(input?.message||'');return request('/ai/chat',{method:'POST',body:{message,scope,interactionCount}})},cleanTranscript:(text)=>request('/ai/clean-transcript',{method:'POST',body:{text}}),transcribeChatAudio:(audioBase64,mimeType,signal)=>request('/ai/chat/transcribe-audio',{method:'POST',body:{audioBase64,mimeType},signal}),transcribeAudio:(audioBase64,mimeType,signal)=>request('/ai/transcribe-audio',{method:'POST',body:{audioBase64,mimeType},signal})
+ aiStatus:()=>readAIStatus(getToken()),aiAvatar:()=>request('/ai/avatar'),aiReport:(scope={},interactionCount=1)=>request(`/ai/report${rangeQs(scope.from||'',scope.to||'',{branchId:scope.branchId||'',page:scope.page||'',residentId:scope.residentId||'',interactionCount})}`,{readTimeoutMs:90000}),aiChat:(input,scope={},interactionCount=1)=>{const message=typeof input==='string'?input:String(input?.message||'');return request('/ai/chat',{method:'POST',body:{message,scope,interactionCount}})},cleanTranscript:(text)=>request('/ai/clean-transcript',{method:'POST',body:{text}}),transcribeChatAudio:(audioBase64,mimeType,signal)=>request('/ai/chat/transcribe-audio',{method:'POST',body:{audioBase64,mimeType},signal}),transcribeAudio:(audioBase64,mimeType,signal)=>request('/ai/transcribe-audio',{method:'POST',body:{audioBase64,mimeType},signal})
 };

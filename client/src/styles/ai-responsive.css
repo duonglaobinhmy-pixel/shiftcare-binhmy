@@ -1,0 +1,59 @@
+/* Portal host is fixed to the visible viewport (including Safari's keyboard).
+   Only the launch button and popup intercept touches, not the page behind. */
+.sc-ai-viewport {
+  position:fixed; inset:0; z-index:60; pointer-events:none;
+  --ai-launch:60px;
+  --ai-right:max(12px,calc(env(safe-area-inset-right,0px) + 8px));
+  --ai-left:max(12px,calc(env(safe-area-inset-left,0px) + 8px));
+  --ai-top:max(12px,calc(env(safe-area-inset-top,0px) + 8px));
+  --ai-bottom:max(12px,calc(env(safe-area-inset-bottom,0px) + 8px));
+}
+.sc-ai-viewport .ai-fab.sc-ai-launcher {
+  position:absolute; right:var(--ai-right); bottom:var(--ai-bottom);
+  width:var(--ai-launch); height:var(--ai-launch); min-width:0; min-height:0;
+  padding:3px; border-radius:50%; background:#14664c;
+  display:flex; align-items:center; justify-content:center;
+  box-shadow:0 5px 19px #153c3450; pointer-events:auto;
+}
+.sc-ai-launcher .sc-ai-avatar {width:100%;height:100%;font-size:26px}
+.sc-ai-launcher .sc-ai-tag {position:absolute; bottom:0; right:-2px; padding:2px 4px; border-radius:8px; background:#16463c; color:#fff; border:1px solid #fff; font-size:10px; line-height:1.2}
+.sc-ai-viewport .ai-panel.sc-ai-panel {
+  position:absolute; right:var(--ai-right); bottom:var(--ai-bottom);
+  width:min(370px,calc(100% - var(--ai-left) - var(--ai-right)));
+  max-width:none; height:min(570px,calc(100% - var(--ai-top) - var(--ai-bottom)));
+  max-height:none; min-width:0; min-height:0; box-sizing:border-box;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr) auto;
+  pointer-events:auto; overflow:hidden; border-radius:16px;
+}
+.sc-ai-viewport[data-open="true"] .sc-ai-launcher {display:none}
+.sc-ai-panel .ai-head {padding:10px 12px;gap:8px;min-width:0}
+.sc-ai-panel .sc-ai-heading {display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.sc-ai-panel .sc-ai-heading-text {display:grid;min-width:0;overflow-wrap:anywhere}
+.sc-ai-panel .sc-ai-heading-text b {font-size:15px;line-height:1.25}
+.sc-ai-panel .sc-ai-heading-text small {font-size:11px;line-height:1.3}
+.sc-ai-panel .sc-ai-heading .sc-ai-avatar {width:48px;height:48px;font-size:24px}
+.sc-ai-panel .sc-ai-avatar-mood .sc-ai-avatar-mood-badge {width:21px;height:21px;font-size:13px}
+.sc-ai-panel .ai-head .sc-ai-close {display:grid;place-items:center;flex:0 0 44px;min-height:44px;min-width:44px;padding:0;font-size:22px}
+.sc-ai-panel .ai-quick {min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-inline:contain;padding:6px 8px;gap:6px}
+.sc-ai-panel .ai-quick button {flex:0 0 auto;min-height:44px;font-size:12px}
+.sc-ai-panel .ai-messages {min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;padding:9px}
+.sc-ai-panel .ai-msg {overflow-wrap:anywhere;max-width:94%;font-size:14px}
+.sc-ai-panel .sc-ai-voice-compose {min-width:0;overflow-y:auto}
+.sc-ai-panel {--compose-max-height:190px}
+.sc-ai-panel .sc-ai-voice-compose {max-height:var(--compose-max-height)}
+.sc-ai-panel .ai-compose {gap:6px;padding:8px;min-width:0}
+.sc-ai-panel .ai-compose textarea {min-width:0;min-height:44px;height:50px;font-size:16px;padding:8px;box-sizing:border-box}
+.sc-ai-panel .ai-compose>button {flex:0 0 auto;min-width:44px;padding:7px 9px}
+.sc-ai-panel .ai-compose .sc-mic-button {flex:0 0 44px;width:44px;height:44px;padding:7px}
+.sc-ai-panel .sc-ai-voice-bar {padding:4px 8px 0}
+@media (max-width:1100px), (max-height:760px) {
+  .sc-ai-viewport {--ai-launch:48px;--ai-right:max(8px,calc(env(safe-area-inset-right,0px) + 6px));--ai-left:max(8px,calc(env(safe-area-inset-left,0px) + 6px));--ai-top:max(8px,calc(env(safe-area-inset-top,0px) + 6px));--ai-bottom:max(8px,calc(env(safe-area-inset-bottom,0px) + 6px))}
+  .sc-ai-viewport .ai-panel.sc-ai-panel {width:min(330px,calc(100% - var(--ai-left) - var(--ai-right)));height:min(500px,calc(100% - var(--ai-top) - var(--ai-bottom)))}
+}
+.sc-ai-viewport[data-short="true"] .ai-panel.sc-ai-panel {height:calc(100% - var(--ai-top) - var(--ai-bottom));--compose-max-height:105px}
+.sc-ai-viewport[data-short="true"] .ai-quick,.sc-ai-viewport[data-short="true"] .sc-ai-secondary-meta {display:none}
+.sc-ai-viewport[data-short="true"] .ai-head {padding:4px 8px}
+.sc-ai-viewport[data-short="true"] .sc-ai-heading .sc-ai-avatar {width:34px;height:34px;font-size:18px}
+.sc-ai-viewport[data-short="true"] .sc-ai-voice-compose .ai-compose textarea {height:44px}
+@media print {.sc-ai-viewport{display:none!important}}

@@ -22,16 +22,18 @@ function exportReadings(rows,date){
 
 export default function Dashboard(){
   const {user,can}=useAuth();
-  const [date,setDate]=useState(today()),[d,setD]=useState(null),[err,setErr]=useState(''),[loading,setLoading]=useState(true),[imagePreview,setImagePreview]=useState(null);
+  const [date,setDate]=useState(today()),[loaded,setD]=useState(null),[err,setErr]=useState(''),[loading,setLoading]=useState(true),[imagePreview,setImagePreview]=useState(null);
   const [search,setSearch]=useState(''),[branch,setBranch]=useState(''),[level,setLevel]=useState(''),[view,setView]=useState('latest'),[refresh,setRefresh]=useState(0),[updatedAt,setUpdatedAt]=useState(null);
+  const userScope=JSON.stringify([user?.id||user?.sub,user?.role,user?.branchId]);
+  const d=loaded?.scope===userScope&&loaded?.data?.date===date?loaded.data:null;
   const requestSeq=useRef(0);
   useEffect(()=>{
-    const seq=++requestSeq.current;let active=true;setLoading(true);setErr('');setD(null);
-    api.dashboard(date).then(r=>{if(active&&seq===requestSeq.current){setD(r.data);setUpdatedAt(new Date().toISOString())}})
+    const seq=++requestSeq.current;let active=true;const controller=new AbortController();setLoading(true);setErr('');
+    api.dashboard(date,{signal:controller.signal}).then(r=>{if(active&&seq===requestSeq.current){setD({scope:userScope,data:r.data});setUpdatedAt(new Date().toISOString())}})
       .catch(e=>{if(active&&seq===requestSeq.current)setErr(e.message)})
       .finally(()=>{if(active&&seq===requestSeq.current)setLoading(false)});
-    return()=>{active=false};
-  },[date,refresh]);
+    return()=>{active=false;controller.abort()};
+  },[date,refresh,userScope]);
   useEffect(()=>{
     let opened=[];
     const beforePrint=()=>{opened=[...document.querySelectorAll('.dashboard-vital-table details')].filter(x=>!x.open);opened.forEach(x=>{x.open=true})};
@@ -48,9 +50,9 @@ export default function Dashboard(){
   },[d,search,branch,level,view]);
 
   return <section className="care-dashboard">
-    <header className="page-head"><div><h1>Điều hành chăm sóc</h1><p>{user.role==='ADMIN'?'Toàn hệ thống':user.branchName} • biến động tính theo thời điểm phát sinh thực tế</p></div><label className="date-filter">Ngày tổng hợp<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label></header>
-    {err&&<div className="error">{err}</div>}
-    {loading?<div className="page-loading"><div className="page-loading-card"><span className="loading-spinner"/><b>Đang tải dashboard...</b><small>Đang tổng hợp ca, biến động và cảnh báo tồn đọng.</small></div></div>:<>
+    <header className="page-head"><div><h1>Điều hành chăm sóc</h1><p>{user.role==='ADMIN'?'Toàn hệ thống':user.branchName} • biến động tính theo thời điểm phát sinh thực tế</p></div><label className="date-filter">Ngày tổng hợp<input type="date" value={date} onChange={e=>setDate(e.target.value||today())}/></label></header>
+    {err&&<div className="error" role="alert">{err} {d&&"Đang hiển thị dữ liệu lần tải thành công gần nhất."} <button className="secondary" disabled={loading} onClick={()=>setRefresh(x=>x+1)}>Thử lại</button></div>}
+    {!d?(loading?<div className="page-loading"><div className="page-loading-card"><span className="loading-spinner"/><b>Đang tải dashboard...</b><small>Đang tổng hợp ca, biến động và cảnh báo tồn đọng.</small></div></div>:<div className="panel empty">Chưa tải được dữ liệu của ngày này.</div>):<>
       <div className="stats stats-6">
         <div className="stat"><b>{d?.todayShifts??0}</b><span>Ca theo lịch ngày</span></div>
         <div className="stat"><b>{d?.uniqueResidents??0}</b><span>NCT có dữ liệu</span></div>
@@ -60,7 +62,7 @@ export default function Dashboard(){
         <div className="stat"><b>{d?.pendingReceive??0}</b><span>Đã giao chưa nhận</span></div>
       </div>
       <div className="panel dashboard-vitals">
-        <div className="panel-title"><div><h2>Sinh hiệu trong ngày</h2><p>Mỗi dòng là một lần ghi. Chế độ gần nhất lấy lần có sinh hiệu cuối cùng của từng NCT trong ngày; ô trống hiển thị —.</p><small>Cập nhật: {measuredAt(updatedAt)} • Ngày báo cáo: {date}</small></div><div className="actions dashboard-vital-actions"><button type="button" className="secondary" onClick={()=>setRefresh(x=>x+1)}>Làm mới</button>{can('REPORT.EXPORT')&&<><button type="button" className="secondary" disabled={!displayRows.length} onClick={()=>exportReadings(displayRows,date)}>Xuất CSV ({displayRows.length})</button><button type="button" className="secondary" onClick={()=>window.print()}>In báo cáo</button></>}</div></div>
+        <div className="panel-title"><div><h2>Sinh hiệu trong ngày</h2><p>Mỗi dòng là một lần ghi. Chế độ gần nhất lấy lần có sinh hiệu cuối cùng của từng NCT trong ngày; ô trống hiển thị —.</p><small>Cập nhật: {measuredAt(updatedAt)} • Ngày báo cáo: {date}</small></div><div className="actions dashboard-vital-actions"><button type="button" className="secondary" disabled={loading} onClick={()=>setRefresh(x=>x+1)}>{loading?"Đang làm mới…":"Làm mới"}</button>{can('REPORT.EXPORT')&&<><button type="button" className="secondary" disabled={!displayRows.length} onClick={()=>exportReadings(displayRows,date)}>Xuất CSV ({displayRows.length})</button><button type="button" className="secondary" onClick={()=>window.print()}>In báo cáo</button></>}</div></div>
         <div className="dashboard-vital-summary"><div><b>{d?.vitalSummary?.residents??0}</b><span>NCT có sinh hiệu</span></div><div><b>{d?.vitalSummary?.measurements??0}</b><span>Lần ghi sinh hiệu</span></div><div className="vital-value-RED"><b>{d?.vitalSummary?.red??0}</b><span>Lần ghi có chỉ số Đỏ</span></div><div className="vital-value-YELLOW"><b>{d?.vitalSummary?.yellow??0}</b><span>Lần ghi có chỉ số Vàng</span></div></div>
         <div className="dashboard-vital-filters"><label>Tìm NCT / vị trí / người ghi<input type="search" placeholder="Nhập tên, mã NCT, phòng…" value={search} onChange={e=>setSearch(e.target.value)}/></label>{user.role==='ADMIN'&&<label>Cơ sở<select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Tất cả cơ sở</option>{branches.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>}<label>Hiển thị<select value={view} onChange={e=>setView(e.target.value)}><option value="latest">Gần nhất theo NCT</option><option value="all">Tất cả lần ghi trong ngày</option></select></label><label>Cảnh báo sinh hiệu<select value={level} onChange={e=>setLevel(e.target.value)}><option value="">Tất cả</option><option value="RED">Đỏ</option><option value="YELLOW">Vàng</option><option value="NORMAL">Xanh</option></select></label></div>
         <p className="dashboard-vital-count">Đang hiển thị {displayRows.length} dòng • Các số tổng hợp phía trên tính toàn bộ ngày trong phạm vi tài khoản. Cảnh báo sinh hiệu và trạng thái xử lý được hiển thị riêng.</p>
@@ -68,7 +70,7 @@ export default function Dashboard(){
       </div>
       <div className="dashboard-grid">
         <div className="panel"><div className="panel-title"><div><h2>Việc cần xử lý</h2><p>Cảnh báo chưa xử lý được giữ lại qua ngày/ca cho đến khi hoàn tất.</p></div>{can('REPORT.VIEW')&&<Link to="/reports">Báo cáo quản trị →</Link>}</div>
-          <div className="alert-list">{(d?.alerts||[]).map(x=><div className={`alert-row clinical-${x.level}`} key={x.id}><Link className="alert-row-link" to={`/shifts/${x.shiftId}?focusAlert=${encodeURIComponent(x.id)}&residentId=${encodeURIComponent(x.residentId)}`}><div className={`attention-dot ${x.level}`}>{x.level==='RED'?'ĐỎ':'VÀNG'}</div><div><b>{x.residentName}</b><small>{x.areaName||'—'} • {x.roomName||'—'} • {x.bedName||'—'}</small><p>{x.latestContent}</p>{x.vitals&&<small className="dashboard-alert-vitals">{vitalText(x.vitals)}</small>}</div><div className="alert-meta"><span className={`attention-status ${x.level}`}>CẦN XỬ LÝ</span><small>{elapsed(x.latestAt)}</small></div></Link>{x.image&&<button type="button" className="alert-thumb-button" onClick={()=>setImagePreview({src:x.image,title:`Ảnh tổn thương da — ${x.residentName}`})}><img src={x.image} alt="Ảnh tổn thương"/><small>Xem ảnh</small></button>}</div>)}{!d?.alerts?.length&&<div className="empty compact success-empty">✓ Không còn cảnh báo Đỏ/Vàng chờ xử lý.</div>}</div>
+          <div className="alert-list">{(d?.alerts||[]).map(x=><div className={`alert-row clinical-${x.level}`} key={x.id}><Link className="alert-row-link" to={`/shifts/${x.shiftId}?focusAlert=${encodeURIComponent(x.id)}&residentId=${encodeURIComponent(x.residentId)}`}><div className={`attention-dot ${x.level}`}>{x.level==='RED'?'ĐỎ':'VÀNG'}</div><div><b>{x.residentName}</b><small>{x.areaName||'—'} • {x.roomName||'—'} • {x.bedName||'—'}</small><p>{x.latestContent}</p>{x.vitals&&<small className="dashboard-alert-vitals">{vitalText(x.vitals)}</small>}</div><div className="alert-meta"><span className={`attention-status ${x.level}`}>CẦN XỬ LÝ</span><small>{elapsed(x.latestAt)}</small></div></Link>{x.image&&<button type="button" className="alert-thumb-button" onClick={()=>setImagePreview({src:x.image,title:`Ảnh tổn thương da — ${x.residentName}`})}><img src={x.image} alt="Ảnh tổn thương" loading="lazy" decoding="async"/><small>Xem ảnh</small></button>}</div>)}{!d?.alerts?.length&&<div className="empty compact success-empty">✓ Không còn cảnh báo Đỏ/Vàng chờ xử lý.</div>}</div>
         </div>
         <div className="panel"><h2>Tổng hợp ngày</h2><div className="bar-row"><span>Đã xử lý trong ngày</span><b>{d?.resolvedToday||0}</b></div><div className="bar-row"><span>Cần bàn giao phát sinh ngày</span><b>{d?.requiresHandover||0}</b></div><h2 className="mt">Biến động theo nhóm</h2>{Object.entries(d?.byCategory||{}).map(([k,v])=><div className="bar-row" key={k}><span>{displayLabel('category',k)}</span><b>{v}</b></div>)}{!Object.keys(d?.byCategory||{}).length&&<div className="empty compact">Chưa có ghi nhận.</div>}<h2 className="mt">Tình trạng ca theo lịch</h2>{(d?.shiftStatus||[]).map(x=><div className="bar-row" key={x.status}><span>{displayLabel('shiftStatus',x.status)}</span><b>{x.count}</b></div>)}</div>
       </div>
