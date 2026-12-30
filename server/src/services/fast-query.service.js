@@ -79,11 +79,11 @@ export async function getShiftsFast(user){
 
 export async function getRosterSyncOptionsFast(){
   if(!await ready())return null;
-  const result=await getPool().query(`SELECT s.id,s.shift_date,s.shift_type,s.branch_name_cache,s.area_name_cache
+  const result=await getPool().query(`SELECT s.id,s.shift_date,s.shift_type,s.branch_id,s.branch_name_cache,s.area_id_cache,s.area_name_cache,s.room_id_cache
     FROM shifts s WHERE s.status='OPEN' AND s.locked_at IS NULL AND s.locked_by IS NULL
       AND NOT EXISTS(SELECT 1 FROM handovers h WHERE h.shift_id=s.id AND (h.confirmed_at IS NOT NULL OR h.received_at IS NOT NULL))
     ORDER BY s.shift_date DESC,s.created_at DESC`);
-  return result.rows.map(s=>({id:s.id,shiftDate:dateOnly(s.shift_date),shiftType:s.shift_type,branchName:s.branch_name_cache,areaName:s.area_name_cache}));
+  return result.rows.map(s=>({id:s.id,shiftDate:dateOnly(s.shift_date),shiftType:s.shift_type,branchId:s.branch_id,branchName:s.branch_name_cache,areaId:s.area_id_cache,areaName:s.area_name_cache,roomId:s.room_id_cache}));
 }
 
 export async function getShiftsPageFast(user,options){
@@ -655,7 +655,8 @@ export async function replaceShiftRosterFast(shift,items){
   invalidateStoreCache();
   const count=await withTransaction(async db=>{
     const locked=await db.query(`SELECT s.id FROM shifts s WHERE s.id=$1 AND s.status='OPEN' AND s.locked_at IS NULL AND s.locked_by IS NULL
-      AND NOT EXISTS(SELECT 1 FROM handovers h WHERE h.shift_id=s.id AND (h.confirmed_at IS NOT NULL OR h.received_at IS NOT NULL)) FOR UPDATE`,[shift.id]);
+      AND s.branch_id=$2 AND s.area_id_cache IS NOT DISTINCT FROM $3::text AND s.room_id_cache IS NOT DISTINCT FROM $4::text
+      AND NOT EXISTS(SELECT 1 FROM handovers h WHERE h.shift_id=s.id AND (h.confirmed_at IS NOT NULL OR h.received_at IS NOT NULL)) FOR UPDATE`,[shift.id,String(shift.branchId),shift.areaId||null,shift.roomId||null]);
     if(!locked.rowCount)throw Object.assign(new Error('Ca đã khóa hoặc đã ký trong lúc tải danh sách NCT.'),{status:409});
     const count=await writeRosterRows(db,shift,items);
     await db.query(`UPDATE shifts SET legacy_extra=jsonb_set(legacy_extra,'{bcareRosterSyncedAt}',to_jsonb(NOW()),TRUE) WHERE id=$1`,[shift.id]);

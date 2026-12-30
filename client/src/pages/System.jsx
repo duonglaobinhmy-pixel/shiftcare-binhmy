@@ -4,15 +4,16 @@ import AIAvatarEditor from '../components/AIAvatarEditor';
 import AIPersonalityEditor from '../components/AIPersonalityEditor';
 import {AI_PROFILE_UPDATED} from '../components/AIAvatar';
 import CareIcon from '../components/CareIcon';
+import VoicePreview from '../components/VoicePreview';
 import BCareRosterSync from '../components/BCareRosterSync';
 import {settingsSnapshot,settingsFieldValue,settingsChanges,settingsWritable,describeSettingsError} from '../utils/settings-form';
 import '../styles/settings.css';
 
 const sections=[
-  {id:'bcare',icon:'link',title:'BCare cũ',desc:'Nguồn hồ sơ người cao tuổi · chỉ đọc',fields:[['BCARE_USERNAME','Tài khoản dịch vụ'],['BCARE_PASSWORD','Mật khẩu','secret']]},
+  {id:'bcare',icon:'link',title:'BCare cũ',desc:'Nguồn hồ sơ người cao tuổi · chỉ đọc',fields:[['BCARE_USERNAME','Tài khoản dịch vụ'],['BCARE_PASSWORD','Mật khẩu','secret'],['BCARE_DAILY_SYNC_ENABLED','Tự động đồng bộ lúc 18:00 mỗi ngày (giờ Việt Nam)','toggle']]},
   {id:'ai',icon:'spark',title:'Trợ lý AI',desc:'Kết nối Gemini và tùy chỉnh trợ lý',fields:[['GEMINI_MODEL','Model Gemini'],['GEMINI_API_KEY','API key Gemini','secret'],['AI_ENABLED','Bật trợ lý AI','toggle'],['AI_CLEAN_ENABLED','AI chỉnh câu từ','toggle'],['AI_DISPLAY_NAME','Tên trợ lý'],['AI_AVATAR','Biểu tượng mặc định khi chưa có ảnh','avatar'],['AI_GREETING','Lời chào','text'],['AI_TEMPERATURE','Độ biến thiên (0–0.5)'],['AI_MAX_TOKENS','Token tối đa (256–3000)']]},
   {id:'personality',icon:'spark',title:'Tính cách AI',desc:'Cảm xúc, thái độ và phạm vi sử dụng',fields:[['AI_PERSONALITY','Tính cách'],['AI_PERSONALITY_INTENSITY','Cường độ'],['AI_PERSONALITY_AUDIENCE','Phạm vi áp dụng']]},
-  {id:'voice',icon:'mic',title:'Giọng nói',desc:'Nhận dạng trình duyệt hoặc ghi âm qua STT',fields:[['VOICE_ENABLED','Bật nhập giọng nói','toggle'],['VOICE_STT_MODE','Phương thức','mode'],['STT_API_URL','Địa chỉ STT','stt'],['STT_MODEL','Model STT'],['STT_API_KEY','API key STT','secret']]},
+  {id:'voice',icon:'mic',title:'Giọng nói',desc:'Nhận dạng trình duyệt hoặc ghi âm qua STT',fields:[['VOICE_ENABLED','Bật nhập giọng nói','toggle'],['VOICE_STT_MODE','Phương thức','mode'],['STT_API_URL','Địa chỉ STT','stt'],['STT_MODEL','Model STT'],['STT_API_KEY','API key STT','secret'],['AI_VOICE_INPUT_ENABLED','Micro hỏi đáp trợ lý','toggle'],['AI_TTS_ENABLED','Cho phép trợ lý đọc câu trả lời','toggle'],['AI_TTS_AUTO_ENABLED','Tự đọc mặc định khi mở trợ lý','toggle'],['AI_TTS_RATE','Tốc độ đọc (0.6–1.4)'],['AI_TTS_PITCH','Cao độ (0.7–1.3)']]},
   {id:'telegram',icon:'bell',title:'Telegram',desc:'Cảnh báo biến động đỏ',fields:[['TELEGRAM_ALERTS_ENABLED','Bật thông báo','toggle'],['TELEGRAM_BOT_TOKEN','Bot token','secret'],['TELEGRAM_ALERT_CHAT_ID','Chat ID']]},
   {id:'sync',icon:'sync',title:'Tích hợp & đồng bộ',desc:'Kế hoạch kết nối BCare New',fields:[]}
 ];
@@ -45,7 +46,7 @@ export default function System(){
       setData(settingsSnapshot(await api.saveSettings(changes)));
       setDraft(current=>Object.fromEntries(Object.entries(current).filter(([key])=>!section.fields.some(([k])=>k===key))));
       setMessage('Đã lưu cấu hình trên máy chủ.');
-      if(['ai','personality'].includes(tab))window.dispatchEvent(new Event(AI_PROFILE_UPDATED));
+      if(['ai','personality','voice'].includes(tab))window.dispatchEvent(new Event(AI_PROFILE_UPDATED));
     }catch(e){setError(describeSettingsError(e));if(!e.status||[401,403,404,503].includes(e.status))setConnected(false)}
     finally{setBusy(false)}
   }
@@ -74,6 +75,7 @@ export default function System(){
         <div className="sc-setting-actions"><button disabled={busy||!canWrite||!Object.keys(changes).length} type="submit"><CareIcon name="save" size={20}/> Lưu cấu hình</button><button disabled={busy||!Object.keys(draft).length} type="button" className="secondary" onClick={()=>setDraft(current=>Object.fromEntries(Object.entries(current).filter(([key])=>!section.fields.some(([k])=>k===key))))}>Hủy thay đổi</button>{['bcare','ai'].includes(tab)&&<button type="button" disabled={busy||!connected||Object.keys(changes).length>0} className="secondary" onClick={()=>test(tab)}><CareIcon name="link" size={19}/> Kiểm tra kết nối đã lưu</button>}</div>
         {Object.keys(changes).length>0&&<small>Kiểm tra kết nối sử dụng cấu hình đã lưu; lưu thay đổi trước khi kiểm tra.</small>}
       </>}
+      {tab==='voice'&&<VoicePreview rate={settingsFieldValue(data,draft,'AI_TTS_RATE')} pitch={settingsFieldValue(data,draft,'AI_TTS_PITCH')} disabled={busy}/>}
       {result&&<div className="sc-setting-note" role="status">{result.ok?'Kết nối thành công':'Kết nối chưa thành công'}{result.message&&<p>{result.message}</p>}{result.steps?.map(x=><p key={x.step}>{x.ok?'✓':'✗'} {x.step}{x.totalItem!=null?' · '+x.totalItem+' hồ sơ':''}</p>)}</div>}
     </form>
     {tab==='bcare'&&connected&&<div className="panel sc-setting-panel"><BCareRosterSync disabled={busy||!canWrite||Object.keys(changes).length>0} setParentBusy={setBusy}/></div>}

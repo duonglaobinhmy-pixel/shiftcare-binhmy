@@ -8,13 +8,14 @@ import { v4 as uuid } from 'uuid';
 import { authenticate, allowRoles, allowPermission } from '../middleware/auth.js';
 import { getStore, updateStore, getUsers } from '../services/store.service.js';
 import { getResidents } from '../services/bcare.service.js';
+import { listRosterSyncOptions,refreshRoster,startRosterBatch,rosterBatchStatus } from '../services/roster-job.service.js';
 import { collectShiftRoster, applyRosterSnapshot } from '../services/roster-sync.service.js';
 import { branchInfo } from '../config/branches.js';
 import { getPool } from '../services/db.service.js';
 import { audit } from '../services/audit.service.js';
 import { notifyUrgentCreated,notifyUrgentResolved } from '../services/telegram.service.js';
 import { sanitizeWoundImages } from '../services/media-retention.service.js';
-import { getResidentCareHistoryFast,getStaffOptionsFast,getShiftsFast,getShiftsPageFast,getShiftDetailFast,getReportBundleFast,getDashboardBundleFast,getStaffReportBundleFast,getStaffCalendarFast,getStaffDayDetailFast,getResidentVitalsReportFast,createShiftFast,updateShiftStaffFast,replaceShiftRosterFast,getRosterSyncOptionsFast,deleteShiftFast,getShiftDeletePreviewFast,shiftDeletePlan,validateShiftDeleteRequest,assertShiftDeleteAllowed,shiftDeleteAuditRow } from '../services/fast-query.service.js';
+import { getResidentCareHistoryFast,getStaffOptionsFast,getShiftsFast,getShiftsPageFast,getShiftDetailFast,getReportBundleFast,getDashboardBundleFast,getStaffReportBundleFast,getStaffCalendarFast,getStaffDayDetailFast,getResidentVitalsReportFast,createShiftFast,updateShiftStaffFast,deleteShiftFast,getShiftDeletePreviewFast,shiftDeletePlan,validateShiftDeleteRequest,assertShiftDeleteAllowed,shiftDeleteAuditRow } from '../services/fast-query.service.js';
 
 const router = Router();
 // Express 4 does not forward rejected async route handlers to the JSON error middleware.
@@ -221,7 +222,6 @@ function normalizeVitals(vitals,insulin){
   return normalized;
 }
 
-const rosterSyncInFlight = new Set();
 async function fetchRosterForShift(shift,{refresh=false}={}){
   return collectShiftRoster(shift,getResidents,{
     liveOnly:refresh||process.env.NODE_ENV==='production',
@@ -230,16 +230,6 @@ async function fetchRosterForShift(shift,{refresh=false}={}){
 }
 function applyRoster(store,shift,items){
   return applyRosterSnapshot(store,shift,items,uuid);
-}
-async function loadRosterForShift(shift){
-  const items=await fetchRosterForShift(shift,{refresh:true});
-  let count=await replaceShiftRosterFast(shift,items);
-  if(count===null)count=await updateStore(store=>{
-    const current=store.shifts.find(row=>row.id===shift.id);
-    if(!careUnlocked(store,current)||current.lockedAt||current.lockedBy)throw Object.assign(new Error('Ca đã khóa hoặc đã ký trong lúc tải danh sách NCT.'),{status:409});
-    const count=applyRoster(store,current,items);current.bcareRosterSyncedAt=new Date().toISOString();return count;
-  });
-  return {residentCount:count,receivedCount:items.length,retainedCount:Math.max(0,count-items.length),syncedAt:new Date().toISOString(),source:'BCARE_LEGACY'};
 }
 async function createShift(user,body,{auto=false}={}){
   const branchId=user.role==='ADMIN'?String(body.branchId||''):String(user.branchId||'');
@@ -380,13 +370,13 @@ router.get('/shifts',allowPermission('SHIFT.VIEW'),async(req,res)=>{
   res.json({success:true,data:rows});
 });
 router.get('/shifts/roster-sync-options',allowRoles('ADMIN'),allowPermission('SHIFT.UPDATE'),async(req,res)=>{
-  const fast=await getRosterSyncOptionsFast();
-  if(fast!==null)return res.json({success:true,data:fast});
-  const store=await getStore();
-  const rows=store.shifts.filter(s=>careUnlocked(store,s)&&!s.lockedAt&&!s.lockedBy)
-    .sort((a,b)=>String(b.shiftDate).localeCompare(String(a.shiftDate)))
-    .map(({id,shiftDate,shiftType,branchName,areaName})=>({id,shiftDate,shiftType,branchName,areaName}));
-  res.json({success:true,data:rows});
+  res.json({success:true,data:await listRosterSyncOptions()});
+});
+router.get('/shifts/roster-sync-status',allowRoles('ADMIN'),allowPermission('SHIFT.UPDATE'),async(req,res)=>{
+  res.set('Cache-Control','no-store');res.json({success:true,data:await rosterBatchStatus()});
+});
+router.post('/shifts/roster-sync-all',allowRoles('ADMIN'),allowPermission('SHIFT.UPDATE'),async(req,res)=>{
+  res.status(202).json({success:true,data:await startRosterBatch(req.user)});
 });
 router.get('/shifts/staff-options',allowPermission('SHIFT.CREATE','SHIFT.UPDATE'),async(req,res)=>{const requestedBranchId=String(req.query.branchId||''),branchId=req.user.role==='ADMIN'?requestedBranchId:String(req.user.branchId||'');if(!branchId)return res.status(400).json({success:false,message:'Thiếu cơ sở.'});const fast=await getStaffOptionsFast(branchId);if(fast!==null)return res.json({success:true,data:fast});const store=await getStore();const staff=(store.staffMembers||[]).filter(x=>x.active!==false&&!x.deleted&&String(x.branchId)===String(branchId)).map(x=>({id:x.id,userId:x.userId||null,username:x.username||'',employeeCode:x.employeeCode,fullName:x.fullName,role:x.role||'STAFF',areaId:x.areaId||null,areaName:x.areaName||''}));res.json({success:true,data:staff})});
 router.post('/shifts',allowPermission('SHIFT.CREATE'),async(req,res)=>{try{res.status(201).json({success:true,data:await createShift(req.user,req.body||{})})}catch(e){res.status(400).json({success:false,message:e.message})}});
@@ -397,14 +387,10 @@ router.post('/shifts/:id/refresh-roster',allowPermission('SHIFT.UPDATE'),async(r
   if(!fastRows){const s=await getStore();shift=s.shifts.find(x=>x.id===id&&visibleByScope(req.user,x));if(shift&&!careUnlocked(s,shift))return res.status(422).json({success:false,message:'Ca đã khóa hoặc bàn giao.'});}
   if(!shift)return res.status(404).json({success:false,message:'Không tìm thấy ca'});
   if(shift.status!=='OPEN'||shift.lockedAt||shift.lockedBy)return res.status(422).json({success:false,message:'Ca đã khóa/bàn giao nên không thể đồng bộ lại NCT.'});
-  if(rosterSyncInFlight.has(id))return res.status(409).json({success:false,message:'Ca này đang đồng bộ BCare. Vui lòng đợi.'});
-  rosterSyncInFlight.add(id);
   try{
-    const result=await loadRosterForShift(shift);
-    await audit(req.user,'SHIFT_ROSTER_REFRESH','shift',id,result);
+    const result=await refreshRoster(req.user,shift);
     res.json({success:true,data:{id,...result}});
-  }catch(e){res.status(e.status||502).json({success:false,message:`Không đồng bộ được NCT từ BCare: ${e.message}`})}
-  finally{rosterSyncInFlight.delete(id);}
+  }catch(e){res.status(e.status||502).json({success:false,message:e.status===409?e.message:'Không đồng bộ được NCT từ BCare; kiểm tra kết nối và thử lại.'})}
 });
 function inspectDemoShiftForDelete(store,id) {
   const shift = store.shifts.find(x=>String(x.id)===id);

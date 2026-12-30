@@ -1,3 +1,4 @@
+import {withRosterSettingsLock} from '../services/roster-job.service.js';
 import { Router } from 'express';
 import { authenticate, allowRoles } from '../middleware/auth.js';
 import { settingsView, updateSettings, saveAssistantAvatar } from '../services/settings.service.js';
@@ -8,17 +9,17 @@ import { resetGeminiBlock, getAIStatus, testGeminiConnection } from '../services
 
 const router=Router();
 // Mark responses from this specific router, including auth failures, for deploy checks.
-router.use((_req,res,next)=>{res.set('Cache-Control','no-store');res.set('X-ShiftCare-Settings','v12-r7');next()});
+router.use((_req,res,next)=>{res.set('Cache-Control','no-store');res.set('X-ShiftCare-Settings','v12-r8');next()});
 router.use(authenticate,allowRoles('ADMIN'));
 router.get('/', (_req,res)=>res.json({success:true,data:settingsView()}));
 router.put('/', async(req,res)=>{
   try {
-    const changed=updateSettings(req.body?.values);
-    if(changed.some(k=>k.startsWith('BCARE_')))clearBcareTokenCache();
+    const write=()=>{const changed=updateSettings(req.body?.values);if(changed.some(k=>['BCARE_USERNAME','BCARE_PASSWORD'].includes(k)))clearBcareTokenCache();return changed};
+    const changed=Object.keys(req.body?.values||{}).some(k=>['BCARE_USERNAME','BCARE_PASSWORD'].includes(k))?await withRosterSettingsLock(write):write();
     if(changed.some(k=>k.startsWith('GEMINI_')))resetGeminiBlock();
     try{await audit(req.user,'SETTINGS_UPDATE','settings',null,{fields:changed})}catch{console.warn('[SETTINGS] audit unavailable')}
     res.json({success:true,data:settingsView()});
-  }catch(e){res.status(400).json({success:false,message:e.message})}
+  }catch(e){res.status(e.status===409?409:400).json({success:false,message:e.message})}
 });
 // Avatar has an independent write action; normal settings changes are preserved.
 router.put('/assistant-avatar',async(req,res)=>{

@@ -38,14 +38,16 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
       }catch(e){if(e.code==='ERR_ASSERTION')throw e}
       await new Promise(resolve=>setTimeout(resolve,100));
     }
-    assert.equal(ready?.release,'shiftcare-v12-bcare-roster-r7',logs);
+    assert.equal(ready?.release,'shiftcare-v12-voice-bcare-r8',logs);
     assert.equal(ready?.features?.settings,true);
     assert.equal(ready?.features?.assistantAvatar,true);
     assert.equal(ready?.features?.aiPersonality,true);
+    assert.equal(ready?.features?.bcareRosterBatch,true);
+    assert.equal(ready?.features?.aiVoice,true);
     assert.equal((await fetch(base+'/api/health')).status,200);
     const unauth=await fetch(base+'/api/settings');
     assert.equal(unauth.status,401);
-    assert.equal(unauth.headers.get('X-ShiftCare-Settings'),'v12-r7');
+    assert.equal(unauth.headers.get('X-ShiftCare-Settings'),'v12-r8');
     assert.equal((await fetch(base+'/api/settings/report')).status,401);
     const avatarImage='data:image/jpeg;base64,'+(await fs.readFile(new URL('./fixtures/assistant-avatar.jpg',import.meta.url))).toString('base64');
     assert.equal((await fetch(base+'/api/ai/avatar')).status,401);
@@ -68,6 +70,11 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
       const photo=await fetch(base+'/api/ai/avatar',{headers});
       assert.equal(photo.status,200);
       assert.equal((await photo.json()).data.image,avatarImage);
+      for(const endpoint of ['roster-sync-options','roster-sync-status']){
+        const response=await fetch(base+'/api/shifts/'+endpoint,{headers});
+        assert.equal(response.status,user.role==='ADMIN'?200:403);
+      }
+      if(user.role!=='ADMIN')assert.equal((await fetch(base+'/api/shifts/roster-sync-all',{method:'POST',headers})).status,403);
       const changedMood=await fetch(base+'/api/settings',{method:'PUT',headers,body:JSON.stringify({values:{AI_PERSONALITY:'grumpy',AI_PERSONALITY_INTENSITY:'3',AI_PERSONALITY_AUDIENCE:'admin'}})});
       assert.equal(changedMood.status,user.role==='ADMIN'?200:403);
       const profile=await (await fetch(base+'/api/ai/status',{headers})).json();
@@ -77,7 +84,7 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
       for(const endpoint of ['/api/settings','/api/settings/report']){
         const response=await fetch(base+endpoint,{headers:{Authorization:'Bearer '+token}});
         assert.equal(response.status,user.role==='ADMIN'?200:403);
-        assert.equal(response.headers.get('X-ShiftCare-Settings'),'v12-r7');
+        assert.equal(response.headers.get('X-ShiftCare-Settings'),'v12-r8');
         if(endpoint==='/api/settings'&&user.role==='ADMIN'){
           const snapshot=await response.json();
           assert.equal(snapshot.data.writable,true);

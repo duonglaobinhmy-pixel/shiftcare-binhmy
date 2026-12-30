@@ -79,3 +79,21 @@ export async function databaseHealth() {
     return { mode: 'POSTGRESQL_MIDDLEWARE', ok: false, middlewareSchemaReady: false, error: String(error?.message || error) };
   }
 }
+
+// One dedicated connection keeps the session lock separate from mutation transactions.
+export async function tryRosterSyncLock(){
+  if(!hasDatabase())return {assertHeld:async()=>{},release:async()=>{}};
+  const client=new pg.Client({connectionString:process.env.DATABASE_URL,
+    connectionTimeoutMillis:10000,ssl:process.env.PG_SSL==='false'?false:{rejectUnauthorized:false}});
+  let lost=false;
+  client.on('error',()=>{lost=true});
+  try{
+    await client.connect();
+    const r=await client.query('SELECT pg_try_advisory_lock(7342105) AS acquired');
+    if(!r.rows[0].acquired){await client.end();return null}
+    return {
+      assertHeld:async()=>{if(lost)throw new Error('Mất khóa đồng bộ');await client.query('SELECT 1')},
+      release:async()=>{await client.end().catch(()=>{})}
+    };
+  }catch(e){await client.end().catch(()=>{});throw e}
+}

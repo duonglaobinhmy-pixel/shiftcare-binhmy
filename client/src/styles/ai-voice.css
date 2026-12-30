@@ -1,0 +1,13 @@
+.sc-ai-voice-compose{background:#fff;border-top:1px solid #dbe8e1;min-width:0}
+.sc-ai-voice-compose .ai-compose{display:flex;align-items:flex-end;gap:8px;border-top:0;padding:10px}
+.sc-ai-voice-compose .ai-compose textarea{flex:1;min-width:0}
+.sc-ai-voice-compose button,.sc-read-reply{min-height:44px}
+.sc-ai-voice-compose .sc-mic-button{width:46px;height:46px;flex:0 0 46px;padding:8px;display:grid;place-items:center;border-radius:14px}
+.sc-ai-voice-compose .recording{background:#b43c37;color:#fff}
+.sc-ai-voice-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:8px 12px 0;gap:6px;font-size:13px;color:#346451}
+.sc-ai-voice-bar label{display:flex;align-items:center;gap:8px}
+.sc-ai-voice-bar input{width:20px;height:20px;accent-color:#207456}
+.sc-ai-voice-feedback{padding:8px 12px;background:#f0f6f3;color:#245643;font-size:13px;overflow-wrap:anywhere}
+.sc-ai-voice-feedback button{margin-left:5px}
+.sc-read-reply{display:inline-flex;align-items:center;gap:6px;margin-top:9px;padding:5px 10px;font-size:12px;color:#286c56}
+.ai-panel.sc-ai-panel{grid-template-rows:auto auto minmax(0,1fr) auto}

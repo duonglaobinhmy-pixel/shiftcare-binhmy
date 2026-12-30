@@ -231,7 +231,7 @@ router.post('/clean-transcript', allowPermission('CARE.CREATE','CARE.UPDATE'), a
   }
 });
 
-router.post('/transcribe-audio', allowPermission('CARE.CREATE','CARE.UPDATE'), async (req, res) => {
+async function handleAudioTranscription(req,res,purpose){
   const audioBase64 = String(
     req.body?.audioBase64 || ''
   );
@@ -261,7 +261,7 @@ router.post('/transcribe-audio', allowPermission('CARE.CREATE','CARE.UPDATE'), a
         mode: data?.mode || 'unknown',
         model: data?.model || null,
         mimeType: data?.mimeType || mimeType,
-        sizeBytes: data?.sizeBytes || 0
+        sizeBytes: data?.sizeBytes || 0, purpose
       }
     );
 
@@ -286,6 +286,12 @@ router.post('/transcribe-audio', allowPermission('CARE.CREATE','CARE.UPDATE'), a
         'Không thể chép lời từ âm thanh.'
     });
   }
+}
+router.post('/transcribe-audio',allowPermission('CARE.CREATE','CARE.UPDATE'),(req,res)=>handleAudioTranscription(req,res,'care'));
+router.post('/chat/transcribe-audio',(req,res)=>{
+  const profile=publicAIProfile(req.user);
+  if(!profile.enabled||!profile.chatVoiceEnabled)return res.status(403).json({success:false,message:'Admin chưa bật micro trợ lý.'});
+  return handleAudioTranscription(req,res,'chat');
 });
 
 export default router;

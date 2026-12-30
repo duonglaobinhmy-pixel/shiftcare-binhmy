@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 console.log('[BOOT 1] app.js loaded');
 
 const app = express();
-const RELEASE = 'shiftcare-v12-bcare-roster-r7';
+const RELEASE = 'shiftcare-v12-voice-bcare-r8';
 let bootState = 'STARTING';
 let settingsMounted = false;
 
@@ -57,7 +57,7 @@ function readiness(_req, res) {
     service: 'shiftcare-bcare-middleware',
     status: bootState,
     release: RELEASE,
-    features: { settings: ready && settingsMounted, assistantAvatar: ready && settingsMounted, aiPersonality: ready && settingsMounted, bcareRosterSync: ready },
+    features: { settings: ready && settingsMounted, assistantAvatar: ready && settingsMounted, aiPersonality: ready && settingsMounted, bcareRosterSync: ready, bcareRosterBatch: ready, aiVoice: ready && settingsMounted },
     port: PORT,
     environment: process.env.NODE_ENV || 'development',
     time: new Date().toISOString()
@@ -332,7 +332,9 @@ async function loadApplicationModules() {
 
     console.log('');
     console.log('========================================');
+    const {startRosterScheduler}=await import('./services/roster-job.service.js');
     bootState = 'UP';
+    startRosterScheduler();
     console.log(' ALL APPLICATION MODULES READY', RELEASE);
     console.log('========================================');
     console.log('');
