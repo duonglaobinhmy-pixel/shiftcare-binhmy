@@ -645,15 +645,122 @@ export async function replaceShiftRosterFast(shift,items){
   return count;
 }
 
-export async function deleteShiftFast(user,id){
-  if(!await ready())return null;
-  const result=await withTransaction(async db=>{
-    const sr=await db.query(`SELECT * FROM shifts WHERE id=$1`,[id]);if(!sr.rowCount)return {notFound:true};const shift=sr.rows[0];
-    if(user.role!=='ADMIN'&&String(shift.branch_id)!==String(user.branchId||''))return {notFound:true};
-    const c=await db.query(`SELECT (SELECT COUNT(*) FROM care_records WHERE shift_id=$1)::int changes,(SELECT COUNT(*) FROM toileting_logs WHERE shift_id=$1)::int toileting,(SELECT COUNT(*) FROM handovers WHERE shift_id=$1)::int handovers`,[id]);const counts=c.rows[0];
-    if(counts.changes||counts.toileting||counts.handovers)return {blocked:true,counts};
-    await db.query(`DELETE FROM shifts WHERE id=$1`,[id]);
-    return {deleted:true,counts,shift:{id,shiftDate:dateOnly(shift.shift_date),shiftType:shift.shift_type,branchId:shift.branch_id}};
+// The same policy is used by PostgreSQL and the JSON demo fallback.
+const DELETE_COUNT_KEYS = ['changes','toileting','deletedChanges','deletedToileting','handovers','images'];
+
+export function shiftDeletePlan(shift, counts) {
+  const locked = shift.status !== 'OPEN' || !!(shift.lockedAt || shift.locked_at || shift.lockedBy || shift.locked_by);
+  const hasActive = counts.changes > 0 || counts.toileting > 0;
+  const hasHandover = counts.handovers > 0;
+  const requiresPurge = counts.deletedChanges > 0 || counts.deletedToileting > 0;
+  let message = '';
+  if (locked || hasHandover) message = 'Ca đã khóa, đã đóng hoặc có bàn giao; không được xóa.';
+  else if (hasActive) message = 'Ca còn ghi nhận chăm sóc hoặc tiêu/tiểu hiệu lực; không được xóa.';
+  else if (counts.images > 0) message = 'Ca có ảnh đính kèm cần bảo toàn và xử lý riêng; không được xóa.';
+  return { counts, allowed: !message, requiresPurge, message };
+}
+
+export function validateShiftDeleteRequest(id, body) {
+  const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+  const mode = body?.mode;
+  const fail = message => { throw Object.assign(new Error(message), {status:422}); };
+  if (!reason || reason.length > 500) fail('Nhập lý do xóa (1–500 ký tự).');
+  if (body?.confirmShiftId !== id) fail('Phải xác nhận đúng mã ca cần xóa.');
+  if (!['empty','purge-test'].includes(mode)) fail('Chọn loại xóa hợp lệ.');
+  if (mode === 'purge-test' && body.confirmTestData !== true) fail('Phải xác nhận đây là ca thử nghiệm được phép xóa vĩnh viễn.');
+  const expectedCounts = body?.expectedCounts;
+  if (!expectedCounts || !DELETE_COUNT_KEYS.every(key => Number.isSafeInteger(expectedCounts[key]) && expectedCounts[key] >= 0)) {
+    fail('Cần tải lại thông tin kiểm tra ca trước khi xóa.');
+  }
+  return {reason, mode, confirmTestData: body.confirmTestData === true, expectedCounts};
+}
+
+export function assertShiftDeleteAllowed(plan, request) {
+  if (!plan.allowed) throw Object.assign(new Error(plan.message), {status:422});
+  if (!DELETE_COUNT_KEYS.every(key => plan.counts[key] === request.expectedCounts[key])) {
+    throw Object.assign(new Error('Dữ liệu ca đã thay đổi. Vui lòng mở lại xác nhận xóa.'), {status:409});
+  }
+  if (plan.requiresPurge && (request.mode !== 'purge-test' || !request.confirmTestData)) {
+    throw Object.assign(new Error('Ca có lịch sử đã xóa mềm. Chỉ xóa vĩnh viễn khi đã xác nhận ca thử nghiệm.'), {status:422});
+  }
+  if (!plan.requiresPurge && request.mode !== 'empty') {
+    throw Object.assign(new Error('Thông tin ca đã thay đổi; vui lòng kiểm tra lại.'), {status:409});
+  }
+}
+
+export function shiftDeleteAuditRow(user, shift, request, counts) {
+  return {
+    id:uuid(), actorId:user.sub||null, actorName:user.fullName||user.username||'ADMIN',
+    role:'ADMIN', branchId:shift.branchId||null, action:'SHIFT_DELETE',
+    objectType:'shift', objectId:shift.id,
+    detail:{shiftDate:shift.shiftDate,shiftType:shift.shiftType,deletedByAdmin:true,
+      reason:request.reason,mode:request.mode,confirmedTestData:request.confirmTestData,
+      deletedRecords:counts},
+    occurredAt:new Date().toISOString()
+  };
+}
+
+function requireShiftDeleteAdmin(user) {
+  if (user?.role !== 'ADMIN') throw Object.assign(new Error('Chỉ quản trị viên được xóa ca.'), {status:403});
+}
+
+async function inspectShiftForDelete(db,id,lock=false) {
+  // Lock the parent before inspecting children; its FK prevents a concurrent
+  // insert from attaching new care records. All app writers share the DB
+  // transaction advisory lock. Child locks also protect changes to deleted.
+  const sr = await db.query(`SELECT id,shift_date,shift_type,status,branch_id,locked_at,locked_by FROM shifts WHERE id=$1${lock?' FOR UPDATE':''}`,[id]);
+  if (!sr.rowCount) return {notFound:true};
+  const shift = sr.rows[0];
+  const changes = await db.query(`SELECT deleted FROM care_records WHERE shift_id=$1${lock?' FOR UPDATE':''}`,[id]);
+  const toilets = await db.query(`SELECT deleted FROM toileting_logs WHERE shift_id=$1${lock?' FOR UPDATE':''}`,[id]);
+  const handovers = await db.query('SELECT COUNT(*)::int AS count FROM handovers WHERE shift_id=$1',[id]);
+  const images = await db.query('SELECT COUNT(*)::int AS count FROM care_record_images i JOIN care_records c ON c.id=i.care_record_id WHERE c.shift_id=$1',[id]);
+  const counts = {
+    changes:changes.rows.filter(x=>x.deleted!==true).length,
+    toileting:toilets.rows.filter(x=>x.deleted!==true).length,
+    deletedChanges:changes.rows.filter(x=>x.deleted===true).length,
+    deletedToileting:toilets.rows.filter(x=>x.deleted===true).length,
+    handovers:Number(handovers.rows[0].count),
+    images:Number(images.rows[0].count)
+  };
+  return {...shiftDeletePlan(shift,counts),shift:{id,shiftDate:dateOnly(shift.shift_date),shiftType:shift.shift_type,branchId:shift.branch_id}};
+}
+
+export async function getShiftDeletePreviewFast(user,id) {
+  requireShiftDeleteAdmin(user);
+  if (!await ready()) return null;
+  // Consistent with app mutations; no writes or permanent locks.
+  return withTransaction(db=>inspectShiftForDelete(db,id));
+}
+
+export async function deleteShiftFast(user,id,body) {
+  requireShiftDeleteAdmin(user);
+  const request = validateShiftDeleteRequest(id,body);
+  if (!await ready()) return null;
+  invalidateStoreCache();
+  const result = await withTransaction(async db=>{
+    const plan = await inspectShiftForDelete(db,id,true);
+    if (plan.notFound) return plan;
+    assertShiftDeleteAllowed(plan,request);
+    const counts = plan.counts;
+    if (plan.requiresPurge) {
+      // FK RESTRICT on shifts is intentionally kept. Only explicitly soft-deleted
+      // child records of this exact shift can be removed; descendant FK rules
+      // (vitals/categories/images etc.) are enforced by PostgreSQL.
+      const changes = await db.query('DELETE FROM care_records WHERE shift_id=$1 AND deleted IS TRUE',[id]);
+      const toilets = await db.query('DELETE FROM toileting_logs WHERE shift_id=$1 AND deleted IS TRUE',[id]);
+      if (changes.rowCount!==counts.deletedChanges || toilets.rowCount!==counts.deletedToileting) {
+        throw Object.assign(new Error('Dữ liệu ca vừa thay đổi; không thể xóa.'),{status:409});
+      }
+    }
+    const removed = await db.query("DELETE FROM shifts WHERE id=$1 AND status='OPEN' AND locked_at IS NULL AND locked_by IS NULL",[id]);
+    if (removed.rowCount!==1) throw Object.assign(new Error('Ca vừa thay đổi; không thể xóa.'),{status:409});
+    // Audit and deletion commit together: a failed audit also rolls back deletion.
+    const row = shiftDeleteAuditRow(user,plan.shift,request,counts);
+    await db.query(`INSERT INTO audit_logs(id,actor_id,actor_name,role,branch_id,action,object_type,object_id,detail,occurred_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)`,
+      [row.id,row.actorId,row.actorName,row.role,row.branchId,row.action,row.objectType,row.objectId,JSON.stringify(row.detail),row.occurredAt]);
+    return {deleted:true,counts,shift:plan.shift};
   });
   invalidateStoreCache();
   return result;

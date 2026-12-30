@@ -13,7 +13,7 @@ import { getPool } from '../services/db.service.js';
 import { audit } from '../services/audit.service.js';
 import { notifyUrgentCreated,notifyUrgentResolved } from '../services/telegram.service.js';
 import { sanitizeWoundImages } from '../services/media-retention.service.js';
-import { getResidentCareHistoryFast,getStaffOptionsFast,getShiftsFast,getShiftsPageFast,getShiftDetailFast,getReportBundleFast,getDashboardBundleFast,getStaffReportBundleFast,getStaffCalendarFast,getStaffDayDetailFast,getResidentVitalsReportFast,createShiftFast,updateShiftStaffFast,replaceShiftRosterFast,deleteShiftFast } from '../services/fast-query.service.js';
+import { getResidentCareHistoryFast,getStaffOptionsFast,getShiftsFast,getShiftsPageFast,getShiftDetailFast,getReportBundleFast,getDashboardBundleFast,getStaffReportBundleFast,getStaffCalendarFast,getStaffDayDetailFast,getResidentVitalsReportFast,createShiftFast,updateShiftStaffFast,replaceShiftRosterFast,deleteShiftFast,getShiftDeletePreviewFast,shiftDeletePlan,validateShiftDeleteRequest,assertShiftDeleteAllowed,shiftDeleteAuditRow } from '../services/fast-query.service.js';
 
 const router = Router();
 // Express 4 does not forward rejected async route handlers to the JSON error middleware.
@@ -401,9 +401,60 @@ router.post('/shifts/:id/refresh-roster',allowPermission('SHIFT.UPDATE'),async(r
   if(!shift)return res.status(404).json({success:false,message:'Không tìm thấy ca'});if(shift.status!=='OPEN')return res.status(422).json({success:false,message:'Ca đã khóa/bàn giao nên không thể nạp lại danh sách NCT.'});
   try{const residentCount=await loadRosterForShift(shift,{replace:true});await audit(req.user,'SHIFT_ROSTER_REFRESH','shift',shift.id,{residentCount});res.json({success:true,data:{id:shift.id,residentCount}})}catch(e){res.status(e.status||502).json({success:false,message:`Không nạp được NCT từ BCARE: ${e.message}`})}
 });
-router.delete('/shifts/:id',allowPermission('SHIFT.DELETE'),async(req,res)=>{
-  const fast=await deleteShiftFast(req.user,req.params.id);if(fast){if(fast.notFound)return res.status(404).json({success:false,message:'Không tìm thấy ca'});if(fast.blocked)return res.status(422).json({success:false,message:`Không thể xóa ca đã có dữ liệu (${fast.counts.changes} biến động, ${fast.counts.toileting} tiêu/tiểu, ${fast.counts.handovers} bàn giao). Cần giữ ca đã có dữ liệu để bảo toàn lịch sử.`});await audit(req.user,'SHIFT_DELETE','shift',req.params.id,{shiftDate:fast.shift.shiftDate,shiftType:fast.shift.shiftType,deletedByAdmin:req.user.role==='ADMIN',deletedRecords:fast.counts});return res.json({success:true,deletedRecords:fast.counts});}
-  const s=await getStore(),shift=s.shifts.find(x=>x.id===req.params.id);if(!shift||!visibleByScope(req.user,shift))return res.status(404).json({success:false,message:'Không tìm thấy ca'});const changeCount=s.changeLogs.filter(x=>x.shiftId===shift.id).length,toiletCount=s.toiletingLogs.filter(x=>x.shiftId===shift.id).length,handoverCount=s.handovers.filter(x=>x.shiftId===shift.id).length;if(changeCount||toiletCount||handoverCount)return res.status(422).json({success:false,message:`Không thể xóa ca đã có dữ liệu (${changeCount} biến động, ${toiletCount} tiêu/tiểu, ${handoverCount} bàn giao). Cần giữ ca đã có dữ liệu để bảo toàn lịch sử.`});await updateStore(store=>{if([...store.changeLogs,...store.toiletingLogs,...store.handovers].some(x=>x.shiftId===shift.id)){const error=new Error('Ca vừa phát sinh dữ liệu; không thể xóa.');error.status=409;throw error}store.shifts=store.shifts.filter(x=>x.id!==shift.id);store.shiftResidents=store.shiftResidents.filter(x=>x.shiftId!==shift.id)});await audit(req.user,'SHIFT_DELETE','shift',shift.id,{shiftDate:shift.shiftDate,shiftType:shift.shiftType,deletedByAdmin:req.user.role==='ADMIN',deletedRecords:{changes:changeCount,toileting:toiletCount,handovers:handoverCount}});res.json({success:true,deletedRecords:{changes:changeCount,toileting:toiletCount,handovers:handoverCount}})});
+function inspectDemoShiftForDelete(store,id) {
+  const shift = store.shifts.find(x=>String(x.id)===id);
+  if (!shift) return {notFound:true};
+  const changes = store.changeLogs.filter(x=>String(x.shiftId)===id);
+  const toilets = store.toiletingLogs.filter(x=>String(x.shiftId)===id);
+  const counts = {
+    changes:changes.filter(x=>x.deleted!==true).length,
+    toileting:toilets.filter(x=>x.deleted!==true).length,
+    deletedChanges:changes.filter(x=>x.deleted===true).length,
+    deletedToileting:toilets.filter(x=>x.deleted===true).length,
+    handovers:store.handovers.filter(x=>String(x.shiftId)===id).length,
+    images:changes.reduce((sum,x)=>sum+(Array.isArray(x.woundImages)?x.woundImages.length:0),0)
+  };
+  return {...shiftDeletePlan(shift,counts),shift:{id,shiftDate:shift.shiftDate,shiftType:shift.shiftType,branchId:shift.branchId}};
+}
+
+router.get('/shifts/:id/delete-preview',allowRoles('ADMIN'),allowPermission('SHIFT.DELETE'),async(req,res)=>{
+  const plan = await getShiftDeletePreviewFast(req.user,req.params.id) || inspectDemoShiftForDelete(await getStore(),req.params.id);
+  if (plan.notFound) return res.status(404).json({success:false,message:'Không tìm thấy ca'});
+  res.set('Cache-Control','no-store');
+  res.json({success:true,data:plan});
+});
+
+router.delete('/shifts/:id',allowRoles('ADMIN'),allowPermission('SHIFT.DELETE'),async(req,res)=>{
+  const id = req.params.id;
+  const request = validateShiftDeleteRequest(id,req.body);
+  try {
+    const fast = await deleteShiftFast(req.user,id,req.body);
+    if (fast) {
+      if (fast.notFound) return res.status(404).json({success:false,message:'Không tìm thấy ca'});
+      return res.json({success:true,deletedRecords:fast.counts});
+    }
+    // JSON demo only. Re-check inside the serialized mutation and save the
+    // audit in the same operation; never delete a live care record.
+    const result = await updateStore(store=>{
+      const plan = inspectDemoShiftForDelete(store,id);
+      if (plan.notFound) throw Object.assign(new Error('Không tìm thấy ca'),{status:404});
+      assertShiftDeleteAllowed(plan,request);
+      if (plan.requiresPurge) {
+        store.changeLogs = store.changeLogs.filter(x=>String(x.shiftId)!==id || x.deleted!==true);
+        store.toiletingLogs = store.toiletingLogs.filter(x=>String(x.shiftId)!==id || x.deleted!==true);
+      }
+      store.shifts = store.shifts.filter(x=>String(x.id)!==id);
+      store.shiftResidents = store.shiftResidents.filter(x=>String(x.shiftId)!==id);
+      store.auditLogs.unshift(shiftDeleteAuditRow(req.user,plan.shift,request,plan.counts));
+      return plan.counts;
+    });
+    return res.json({success:true,deletedRecords:result});
+  } catch(error) {
+    if (error.code==='23503') return res.status(409).json({success:false,message:'Ca có dữ liệu liên kết cần bảo toàn. Không xóa; mọi thay đổi đã được hoàn tác.'});
+    if (error.code==='55P03'||error.code==='40P01'||error.code==='40001') return res.status(409).json({success:false,message:'Ca đang được cập nhật. Vui lòng thử lại sau.'});
+    throw error;
+  }
+});
 router.post('/shifts/:id/repair-unconfirmed',allowRoles('ADMIN'),async(req,res)=>{
  let repaired;
  await updateStore(store=>{
