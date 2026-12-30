@@ -38,14 +38,14 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
       }catch(e){if(e.code==='ERR_ASSERTION')throw e}
       await new Promise(resolve=>setTimeout(resolve,100));
     }
-    assert.equal(ready?.release,'shiftcare-v12-ai-personality-r6',logs);
+    assert.equal(ready?.release,'shiftcare-v12-bcare-roster-r7',logs);
     assert.equal(ready?.features?.settings,true);
     assert.equal(ready?.features?.assistantAvatar,true);
     assert.equal(ready?.features?.aiPersonality,true);
     assert.equal((await fetch(base+'/api/health')).status,200);
     const unauth=await fetch(base+'/api/settings');
     assert.equal(unauth.status,401);
-    assert.equal(unauth.headers.get('X-ShiftCare-Settings'),'v12-r6');
+    assert.equal(unauth.headers.get('X-ShiftCare-Settings'),'v12-r7');
     assert.equal((await fetch(base+'/api/settings/report')).status,401);
     const avatarImage='data:image/jpeg;base64,'+(await fs.readFile(new URL('./fixtures/assistant-avatar.jpg',import.meta.url))).toString('base64');
     assert.equal((await fetch(base+'/api/ai/avatar')).status,401);
@@ -77,7 +77,7 @@ test('actual app readiness, settings route and role integrity', {timeout:30000},
       for(const endpoint of ['/api/settings','/api/settings/report']){
         const response=await fetch(base+endpoint,{headers:{Authorization:'Bearer '+token}});
         assert.equal(response.status,user.role==='ADMIN'?200:403);
-        assert.equal(response.headers.get('X-ShiftCare-Settings'),'v12-r6');
+        assert.equal(response.headers.get('X-ShiftCare-Settings'),'v12-r7');
         if(endpoint==='/api/settings'&&user.role==='ADMIN'){
           const snapshot=await response.json();
           assert.equal(snapshot.data.writable,true);

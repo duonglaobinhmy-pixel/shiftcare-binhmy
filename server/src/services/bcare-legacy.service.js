@@ -110,13 +110,16 @@ export async function getResidents(payload = {}) {
     if (!out.res.ok) throw new Error(`BCARE elderly/getpaging HTTP ${out.res.status}: ${String(out.text).slice(0, 400)}`);
     const data = out.data?.data || out.data;
     if (!data || !Array.isArray(data.items)) throw new Error('BCARE response không có items[]');
-    data.items = (data.items || []).map(normalizeResident).filter(x=>x.id).map(x => { const b = branchInfo(x.branchId); return b ? { ...x, branchName: x.branchName || b.name, branchCode: b.code } : x; });
-    await cacheBcareResidents(data.items).catch(err => console.warn('[BCARE CACHE]', err.message));
+    data.items = (data.items || []).map(normalizeResident);
+    if (payload.liveOnly && data.items.some(x=>!x.id)) throw new Error('BCare trả hồ sơ thiếu mã NCT.');
+    data.items = data.items.filter(x=>x.id).map(x => { const b = branchInfo(x.branchId); return b ? { ...x, branchName: x.branchName || b.name, branchCode: b.code } : x; });
+    // A strict roster refresh writes refs only after all pages validate, in the roster transaction.
+    if (!payload.liveOnly) await cacheBcareResidents(data.items).catch(err => console.warn('[BCARE CACHE]', err.message));
     await logBcareSync({operation:'ELDERLY_GETPAGING',endpoint:c.elderly,branchId:body.branchId||null,success:true,itemCount:data.items.length,durationMs:Date.now()-startedAt,meta:{pageIndex:body.pageIndex,pageSize:body.pageSize}}).catch(()=>{});
     return data;
   } catch (e) {
     await logBcareSync({operation:'ELDERLY_GETPAGING',endpoint:c.elderly,branchId:body.branchId||null,success:false,durationMs:Date.now()-startedAt,error:e.message,meta:{pageIndex:body.pageIndex,pageSize:body.pageSize}}).catch(()=>{});
-    if (!c.allowMock) throw e;
+    if (payload.liveOnly || !c.allowMock) throw e;
     return mockResidents(body, e.message);
   }
 }

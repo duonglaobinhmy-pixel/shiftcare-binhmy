@@ -1,4 +1,4 @@
-const CACHE = 'shiftcare-shell-v12-ai-personality-r6';
+const CACHE = 'shiftcare-shell-v12-bcare-roster-r7';
 const CORE = ['/', '/index.html', '/manifest.webmanifest', '/logo-binhmy.jpg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', event => {

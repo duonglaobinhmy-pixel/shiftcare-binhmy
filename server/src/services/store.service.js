@@ -14,7 +14,7 @@ function mergeExtra(extra, canonical) { return { ...(extra || {}), ...canonical 
 function strip(obj, keys=[]) { const out={...(obj||{})}; for(const k of keys) delete out[k]; return out; }
 async function ensureBranch(db, id, name='') {
   if (!id) return;
-  await db.query(`INSERT INTO bcare_branches_ref(bcare_branch_id,name_cache,last_synced_at) VALUES($1,$2,NOW()) ON CONFLICT(bcare_branch_id) DO UPDATE SET name_cache=COALESCE(NULLIF(EXCLUDED.name_cache,''),bcare_branches_ref.name_cache)`, [String(id), String(name||'')]);
+  await db.query(`INSERT INTO bcare_branches_ref(bcare_branch_id,name_cache,last_synced_at) VALUES($1,$2,NOW()) ON CONFLICT(bcare_branch_id) DO UPDATE SET name_cache=COALESCE(NULLIF(bcare_branches_ref.name_cache,''),EXCLUDED.name_cache)`, [String(id), String(name||'')]);
 }
 async function ensureResident(db, row={}) {
   if (!row.residentId) return;
@@ -22,17 +22,8 @@ async function ensureResident(db, row={}) {
   await db.query(`
     INSERT INTO bcare_residents_ref(bcare_resident_id,code_cache,full_name_cache,branch_id,area_id_cache,area_name_cache,room_id_cache,room_name_cache,bed_name_cache,image_cache,last_synced_at)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
-    ON CONFLICT(bcare_resident_id) DO UPDATE SET
-      code_cache=COALESCE(NULLIF(EXCLUDED.code_cache,''),bcare_residents_ref.code_cache),
-      full_name_cache=COALESCE(NULLIF(EXCLUDED.full_name_cache,''),bcare_residents_ref.full_name_cache),
-      branch_id=COALESCE(EXCLUDED.branch_id,bcare_residents_ref.branch_id),
-      area_id_cache=COALESCE(EXCLUDED.area_id_cache,bcare_residents_ref.area_id_cache),
-      area_name_cache=COALESCE(NULLIF(EXCLUDED.area_name_cache,''),bcare_residents_ref.area_name_cache),
-      room_id_cache=COALESCE(EXCLUDED.room_id_cache,bcare_residents_ref.room_id_cache),
-      room_name_cache=COALESCE(NULLIF(EXCLUDED.room_name_cache,''),bcare_residents_ref.room_name_cache),
-      bed_name_cache=COALESCE(NULLIF(EXCLUDED.bed_name_cache,''),bcare_residents_ref.bed_name_cache),
-      image_cache=COALESCE(NULLIF(EXCLUDED.image_cache,''),bcare_residents_ref.image_cache),
-      last_synced_at=NOW()
+    -- Local records are historical snapshots, not a new BCare synchronization.
+    ON CONFLICT(bcare_resident_id) DO NOTHING
   `,[String(row.residentId),String(row.code||row.residentCode||''),String(row.fullName||row.residentName||''),row.branchId?String(row.branchId):null,row.areaId?String(row.areaId):null,String(row.areaName||''),row.roomId?String(row.roomId):null,String(row.roomName||''),String(row.bedName||''),String(row.image||'')]);
 }
 

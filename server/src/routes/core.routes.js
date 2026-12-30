@@ -8,12 +8,13 @@ import { v4 as uuid } from 'uuid';
 import { authenticate, allowRoles, allowPermission } from '../middleware/auth.js';
 import { getStore, updateStore, getUsers } from '../services/store.service.js';
 import { getResidents } from '../services/bcare.service.js';
+import { collectShiftRoster, applyRosterSnapshot } from '../services/roster-sync.service.js';
 import { branchInfo } from '../config/branches.js';
 import { getPool } from '../services/db.service.js';
 import { audit } from '../services/audit.service.js';
 import { notifyUrgentCreated,notifyUrgentResolved } from '../services/telegram.service.js';
 import { sanitizeWoundImages } from '../services/media-retention.service.js';
-import { getResidentCareHistoryFast,getStaffOptionsFast,getShiftsFast,getShiftsPageFast,getShiftDetailFast,getReportBundleFast,getDashboardBundleFast,getStaffReportBundleFast,getStaffCalendarFast,getStaffDayDetailFast,getResidentVitalsReportFast,createShiftFast,updateShiftStaffFast,replaceShiftRosterFast,deleteShiftFast,getShiftDeletePreviewFast,shiftDeletePlan,validateShiftDeleteRequest,assertShiftDeleteAllowed,shiftDeleteAuditRow } from '../services/fast-query.service.js';
+import { getResidentCareHistoryFast,getStaffOptionsFast,getShiftsFast,getShiftsPageFast,getShiftDetailFast,getReportBundleFast,getDashboardBundleFast,getStaffReportBundleFast,getStaffCalendarFast,getStaffDayDetailFast,getResidentVitalsReportFast,createShiftFast,updateShiftStaffFast,replaceShiftRosterFast,getRosterSyncOptionsFast,deleteShiftFast,getShiftDeletePreviewFast,shiftDeletePlan,validateShiftDeleteRequest,assertShiftDeleteAllowed,shiftDeleteAuditRow } from '../services/fast-query.service.js';
 
 const router = Router();
 // Express 4 does not forward rejected async route handlers to the JSON error middleware.
@@ -220,40 +221,25 @@ function normalizeVitals(vitals,insulin){
   return normalized;
 }
 
-async function fetchRosterForShift(shift){
-  let page=1,totalPage=1,items=[];
-  do{
-    const result=await getResidents({pageIndex:page,pageSize:100,branchId:shift.branchId,roomId:shift.roomId||'',status:1});
-    totalPage=Number(result.totalPage||1);
-    if(!Number.isInteger(totalPage)||totalPage<1||totalPage>200)throw new Error('Phân trang BCARE không hợp lệ hoặc vượt 200 trang; chưa thay danh sách NCT.');
-    items.push(...(result.items||[]));page++;
-  }while(page<=totalPage);
-  const seen=new Set();
-  return items.filter(row=>{
-    if(!row?.id)return false;
-    if(row.branchId&&String(row.branchId)!==String(shift.branchId))return false;
-    if(shift.areaId&&String(row.areaId||'')!==String(shift.areaId))return false;
-    if(shift.roomId&&String(row.roomId||'')!==String(shift.roomId))return false;
-    const key=String(row.id);if(seen.has(key))return false;seen.add(key);return true;
+const rosterSyncInFlight = new Set();
+async function fetchRosterForShift(shift,{refresh=false}={}){
+  return collectShiftRoster(shift,getResidents,{
+    liveOnly:refresh||process.env.NODE_ENV==='production',
+    allowEmpty:!refresh&&process.env.NODE_ENV!=='production'
   });
 }
 function applyRoster(store,shift,items){
-  const incoming=new Set(items.map(row=>String(row.id)));
-  const referenced=new Set([...store.changeLogs,...store.toiletingLogs].filter(row=>row.shiftId===shift.id).map(row=>String(row.residentId)));
-  store.shiftResidents=store.shiftResidents.filter(row=>row.shiftId!==shift.id||incoming.has(String(row.residentId))||referenced.has(String(row.residentId)));
-  const existing=new Set(store.shiftResidents.filter(row=>row.shiftId===shift.id).map(row=>String(row.residentId)));
-  for(const row of items){if(existing.has(String(row.id)))continue;store.shiftResidents.push({id:uuid(),shiftId:shift.id,residentId:String(row.id),code:row.code||'',fullName:row.fullName||'',branchId:String(row.branchId||shift.branchId),branchName:row.branchName||shift.branchName,areaId:row.areaId||null,areaName:row.areaName||'',roomId:row.roomId||null,roomName:row.roomName||'',bedName:row.bedName||'',image:row.image||'',derivedStatus:'NO_RECORDED_CHANGE'});}
-  return store.shiftResidents.filter(row=>row.shiftId===shift.id).length;
+  return applyRosterSnapshot(store,shift,items,uuid);
 }
 async function loadRosterForShift(shift){
-  const items=await fetchRosterForShift(shift);
-  const fast=await replaceShiftRosterFast(shift,items);
-  if(fast!==null)return fast;
-  return updateStore(store=>{
+  const items=await fetchRosterForShift(shift,{refresh:true});
+  let count=await replaceShiftRosterFast(shift,items);
+  if(count===null)count=await updateStore(store=>{
     const current=store.shifts.find(row=>row.id===shift.id);
-    if(!careUnlocked(store,current))throw Object.assign(new Error('Ca đã khóa hoặc đã ký trong lúc tải danh sách NCT.'),{status:409});
-    return applyRoster(store,current,items);
+    if(!careUnlocked(store,current)||current.lockedAt||current.lockedBy)throw Object.assign(new Error('Ca đã khóa hoặc đã ký trong lúc tải danh sách NCT.'),{status:409});
+    const count=applyRoster(store,current,items);current.bcareRosterSyncedAt=new Date().toISOString();return count;
   });
+  return {residentCount:count,receivedCount:items.length,retainedCount:Math.max(0,count-items.length),syncedAt:new Date().toISOString(),source:'BCARE_LEGACY'};
 }
 async function createShift(user,body,{auto=false}={}){
   const branchId=user.role==='ADMIN'?String(body.branchId||''):String(user.branchId||'');
@@ -280,13 +266,13 @@ async function createShift(user,body,{auto=false}={}){
 }
 // Existing roster is authoritative: never create a resident from client payload.
 router.get('/residents/:residentId/open-shift',allowPermission('CARE.VIEW','CARE.CREATE'),async(req,res)=>{
-  const s=await getStore();const ids=new Set(s.shiftResidents.filter(x=>x.residentId===req.params.residentId&&visibleByScope(req.user,x)).map(x=>x.shiftId));
+  const s=await getStore();const ids=new Set(s.shiftResidents.filter(x=>x.residentId===req.params.residentId&&x.bcareRosterState!=='RETAINED'&&visibleByScope(req.user,x)).map(x=>x.shiftId));
   const shifts=s.shifts.filter(x=>ids.has(x.id)&&careUnlocked(s,x)&&visibleByScope(req.user,x)).sort((a,b)=>String(b.shiftDate).localeCompare(String(a.shiftDate))||String(b.createdAt).localeCompare(String(a.createdAt)));
   res.json({success:true,data:shifts[0]||null});
 });
 router.post('/residents/:residentId/ensure-open-shift',allowPermission('CARE.CREATE'),async(req,res)=>{
   const s=await getStore();const branchId=req.user.role==='ADMIN'?String(req.body?.resident?.branchId||''):String(req.user.branchId||'');
-  const ids=new Set(s.shiftResidents.filter(x=>x.residentId===req.params.residentId&&String(x.branchId)===branchId).map(x=>x.shiftId));
+  const ids=new Set(s.shiftResidents.filter(x=>x.residentId===req.params.residentId&&x.bcareRosterState!=='RETAINED'&&String(x.branchId)===branchId).map(x=>x.shiftId));
   const shifts=s.shifts.filter(x=>ids.has(x.id)&&String(x.branchId)===branchId&&careUnlocked(s,x)&&x.shiftType===currentShiftType()&&x.shiftDate===(currentShiftType()==='NIGHT'&&Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',hourCycle:'h23'}).format(new Date()))<6?dateVN(new Date(Date.now()-86400000)):todayVN()));
   if(shifts.length!==1)return res.status(422).json({success:false,message:shifts.length?'Có nhiều ca phù hợp; mở ca cụ thể để ghi nhận.':'Chưa có NCT trong ca hiện tại. Tạo ca hoặc cập nhật danh sách ca trước.'});
   res.json({success:true,data:shifts[0]});
@@ -393,13 +379,32 @@ router.get('/shifts',allowPermission('SHIFT.VIEW'),async(req,res)=>{
   const rows=store.shifts.filter(x=>canAccessShift(req.user,x)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(x=>({...x,residentCount:shiftResidentCount(store,x.id)}));
   res.json({success:true,data:rows});
 });
+router.get('/shifts/roster-sync-options',allowRoles('ADMIN'),allowPermission('SHIFT.UPDATE'),async(req,res)=>{
+  const fast=await getRosterSyncOptionsFast();
+  if(fast!==null)return res.json({success:true,data:fast});
+  const store=await getStore();
+  const rows=store.shifts.filter(s=>careUnlocked(store,s)&&!s.lockedAt&&!s.lockedBy)
+    .sort((a,b)=>String(b.shiftDate).localeCompare(String(a.shiftDate)))
+    .map(({id,shiftDate,shiftType,branchName,areaName})=>({id,shiftDate,shiftType,branchName,areaName}));
+  res.json({success:true,data:rows});
+});
 router.get('/shifts/staff-options',allowPermission('SHIFT.CREATE','SHIFT.UPDATE'),async(req,res)=>{const requestedBranchId=String(req.query.branchId||''),branchId=req.user.role==='ADMIN'?requestedBranchId:String(req.user.branchId||'');if(!branchId)return res.status(400).json({success:false,message:'Thiếu cơ sở.'});const fast=await getStaffOptionsFast(branchId);if(fast!==null)return res.json({success:true,data:fast});const store=await getStore();const staff=(store.staffMembers||[]).filter(x=>x.active!==false&&!x.deleted&&String(x.branchId)===String(branchId)).map(x=>({id:x.id,userId:x.userId||null,username:x.username||'',employeeCode:x.employeeCode,fullName:x.fullName,role:x.role||'STAFF',areaId:x.areaId||null,areaName:x.areaName||''}));res.json({success:true,data:staff})});
 router.post('/shifts',allowPermission('SHIFT.CREATE'),async(req,res)=>{try{res.status(201).json({success:true,data:await createShift(req.user,req.body||{})})}catch(e){res.status(400).json({success:false,message:e.message})}});
 router.patch('/shifts/:id/staff',allowPermission('SHIFT.UPDATE'),async(req,res)=>{const s=await getStore(),shift=s.shifts.find(x=>x.id===req.params.id);if(!shift||!visibleByScope(req.user,shift))return res.status(404).json({success:false,message:'Không tìm thấy ca'});if(shift.status!=='OPEN')return res.status(422).json({success:false,message:'Ca đã ký bàn giao; không được đổi danh sách người trực đã dùng để đối chất.'});const requestedIds=[...new Set((Array.isArray(req.body?.assignedStaffIds)?req.body.assignedStaffIds:[]).map(String).filter(Boolean))];const users=await getUsers();const assignedStaff=(s.staffMembers||[]).filter(x=>requestedIds.includes(x.id)&&x.active!==false&&!x.deleted&&String(x.branchId)===String(shift.branchId)).map(x=>{const linked=users.find(u=>u.active&&u.branchId===shift.branchId&&String(u.employeeCode||'').toLowerCase()===String(x.employeeCode).toLowerCase());return{id:x.id,userId:linked?.id||x.userId||null,username:linked?.username||x.username||'',employeeCode:x.employeeCode,fullName:x.fullName,role:linked?.role||x.role||'STAFF',areaId:linked?.areaId||x.areaId||null,areaName:linked?.areaName||x.areaName||''}});if(assignedStaff.length<2||assignedStaff.length!==requestedIds.length)return res.status(422).json({success:false,message:'Mỗi ca phải chọn tối thiểu 2 nhân viên đang hoạt động trong danh sách cơ sở.'});const primaryRecorder=assignedStaff.find(x=>x.id===String(req.body?.primaryRecorderId||''));if(!primaryRecorder)return res.status(422).json({success:false,message:'Phải chọn một người ghi chính trong danh sách nhân sự trực ca.'});let updated={...shift,assignedStaffIds:assignedStaff.map(x=>x.id),assignedStaff,assignedStaffNames:assignedStaff.map(x=>x.fullName),assignedStaffId:primaryRecorder.id,assignedStaffName:primaryRecorder.fullName,primaryRecorderId:primaryRecorder.id,primaryRecorderName:primaryRecorder.fullName,primaryRecorderCode:primaryRecorder.employeeCode,staffUpdatedAt:new Date().toISOString(),staffUpdatedBy:req.user.sub};const fastUpdated=await updateShiftStaffFast(shift.id,req.user,{assignedStaff,primaryRecorder});if(!fastUpdated)await updateStore(store=>{const row=store.shifts.find(x=>x.id===shift.id);Object.assign(row,updated)});await audit(req.user,'SHIFT_STAFF_UPDATE','shift',shift.id,{assignedStaffIds:updated.assignedStaffIds,assignedStaffNames:updated.assignedStaffNames,primaryRecorderId:updated.primaryRecorderId});res.json({success:true,data:updated})});
 router.post('/shifts/:id/refresh-roster',allowPermission('SHIFT.UPDATE'),async(req,res)=>{
-  const fastRows=await getShiftsFast(req.user);let shift=fastRows?.find(x=>x.id===req.params.id);if(!fastRows){const s=await getStore();shift=s.shifts.find(x=>x.id===req.params.id&&visibleByScope(req.user,x));}
-  if(!shift)return res.status(404).json({success:false,message:'Không tìm thấy ca'});if(shift.status!=='OPEN')return res.status(422).json({success:false,message:'Ca đã khóa/bàn giao nên không thể nạp lại danh sách NCT.'});
-  try{const residentCount=await loadRosterForShift(shift,{replace:true});await audit(req.user,'SHIFT_ROSTER_REFRESH','shift',shift.id,{residentCount});res.json({success:true,data:{id:shift.id,residentCount}})}catch(e){res.status(e.status||502).json({success:false,message:`Không nạp được NCT từ BCARE: ${e.message}`})}
+  const id=req.params.id;
+  const fastRows=await getShiftsFast(req.user);let shift=fastRows?.find(x=>x.id===id);
+  if(!fastRows){const s=await getStore();shift=s.shifts.find(x=>x.id===id&&visibleByScope(req.user,x));if(shift&&!careUnlocked(s,shift))return res.status(422).json({success:false,message:'Ca đã khóa hoặc bàn giao.'});}
+  if(!shift)return res.status(404).json({success:false,message:'Không tìm thấy ca'});
+  if(shift.status!=='OPEN'||shift.lockedAt||shift.lockedBy)return res.status(422).json({success:false,message:'Ca đã khóa/bàn giao nên không thể đồng bộ lại NCT.'});
+  if(rosterSyncInFlight.has(id))return res.status(409).json({success:false,message:'Ca này đang đồng bộ BCare. Vui lòng đợi.'});
+  rosterSyncInFlight.add(id);
+  try{
+    const result=await loadRosterForShift(shift);
+    await audit(req.user,'SHIFT_ROSTER_REFRESH','shift',id,result);
+    res.json({success:true,data:{id,...result}});
+  }catch(e){res.status(e.status||502).json({success:false,message:`Không đồng bộ được NCT từ BCare: ${e.message}`})}
+  finally{rosterSyncInFlight.delete(id);}
 });
 function inspectDemoShiftForDelete(store,id) {
   const shift = store.shifts.find(x=>String(x.id)===id);
@@ -498,14 +503,16 @@ router.post('/change-logs',allowPermission('CARE.CREATE'),async(req,res)=>{
   const categoryCodes=Array.isArray(b.categoryCodes)?[...new Set(b.categoryCodes)]:[b.category];
   if(!categoryCodes.length||categoryCodes.some(code=>typeof code!=='string'||!careCategories.has(code)))return res.status(422).json({success:false,message:'Phải chọn ít nhất một nhóm ghi nhận hợp lệ.'});
   if(!eventCodes.length||eventCodes.some(code=>typeof code!=='string'||!allowedEvents.has(code))||!['IN_FACILITY','HOME_LEAVE','HOSPITAL'].includes(residentStatus))return res.status(422).json({success:false,message:'Trạng thái NCT hoặc nội dung ghi nhận không hợp lệ.'});
-  const inRoster=s.shiftResidents.find(x=>x.shiftId===shift.id&&x.residentId===b.residentId&&visibleByScope(req.user,x));if(!inRoster)return res.status(422).json({success:false,message:'NCT không thuộc danh sách ca này.'});
+  const inRoster=s.shiftResidents.find(x=>x.shiftId===shift.id&&x.residentId===b.residentId&&visibleByScope(req.user,x));if(!inRoster||inRoster.bcareRosterState==='RETAINED')return res.status(422).json({success:false,message:'NCT không còn trong danh sách BCare của ca. Chỉ giữ lịch sử đã ghi.'});
   if(!b.residentId||!b.category)return res.status(400).json({success:false,message:'Thiếu NCT hoặc nhóm ghi nhận'});
   const occurredAt=b.occurredAt?new Date(b.occurredAt):new Date();if(Number.isNaN(occurredAt.getTime())||occurredAt.getTime()>Date.now()+5*60*1000)return res.status(422).json({success:false,message:'Thời điểm ghi nhận không hợp lệ hoặc đang ở tương lai.'});
   let vitals,woundImages;try{vitals=normalizeVitals(b.vitals,b.insulin);woundImages=sanitizeWoundImages(b.woundImages)}catch(e){return res.status(422).json({success:false,message:e.message})}
   const performer=b.performerStaffId?(shift.assignedStaff||[]).find(x=>String(x.id)===String(b.performerStaffId)):null;
   if(b.performerStaffId&&!performer)return res.status(422).json({success:false,message:'Người thực hiện phải thuộc phân công của ca.'});
   const row={id:uuid(),performerStaffId:performer?.id||null,performerStaffName:performer?.fullName||'',clientRequestId:String(b.clientRequestId||''),shiftId:b.shiftId,residentId:b.residentId,residentName:inRoster.fullName||'',category:categoryCodes[0],categoryCodes,eventType:eventCodes[0],eventCodes,residentStatus,priority:['LOW','MEDIUM','HIGH'].includes(b.priority)?b.priority:'LOW',occurredAt:occurredAt.toISOString(),content:String(b.content).trim(),intervention:b.intervention||'',notifiedTo:b.notifiedTo||'',vitals,woundImages,requiresHandover:!!b.requiresHandover,followUp:b.followUp||'',branchId:shift.branchId,branchName:shift.branchName||'',areaId:inRoster.areaId||null,areaName:inRoster.areaName||'',roomName:inRoster.roomName||'',bedName:inRoster.bedName||'',image:inRoster.image||'',createdBy:req.user.sub,createdByName:req.user.fullName,createdAt:new Date().toISOString(),deleted:false};row.attentionLevel=attentionLevel(row);row.attentionStatus=row.attentionLevel?'OPEN':null;
-  await updateStore(store=>{const currentShift=store.shifts.find(x=>x.id===row.shiftId);if(!currentShift||!canAccessShift(req.user,currentShift)||!careUnlocked(store,currentShift)){const error=new Error('Ca đã khóa hoặc không còn quyền ghi.');error.status=409;throw error}if(row.performerStaffId&&!(currentShift.assignedStaff||[]).some(x=>String(x.id)===String(row.performerStaffId))){const error=new Error('Phân công người thực hiện đã thay đổi.');error.status=409;throw error}const existing=row.clientRequestId&&store.changeLogs.find(x=>x.clientRequestId===row.clientRequestId&&x.createdBy===row.createdBy);if(existing){Object.assign(row,existing);return}store.changeLogs.unshift(row);const sr=store.shiftResidents.find(x=>x.shiftId===row.shiftId&&x.residentId===row.residentId);if(sr)sr.derivedStatus=row.requiresHandover?'REQUIRES_HANDOVER':'RECORDED_CHANGE'});if(vitals?.bloodGlucose!=null&&getPool())await getPool().query(`UPDATE care_glucose_schedules SET next_due_date=($2::date+interval_days),updated_at=NOW() WHERE resident_id=$1 AND enabled`,[row.residentId,dateVN(row.occurredAt)]);await audit(req.user,'CHANGE_CREATE','change_log',row.id,{residentId:row.residentId,category:row.category,priority:row.priority});if(row.attentionLevel==='RED')void notifyUrgentCreated(row).then(result=>result.sent&&audit(req.user,'TELEGRAM_URGENT_SENT','change_log',row.id,{messageId:result.messageId})).catch(error=>console.error('Telegram urgent alert failed:',error.message));res.status(201).json({success:true,data:row});
+  await updateStore(store=>{const currentShift=store.shifts.find(x=>x.id===row.shiftId);if(!currentShift||!canAccessShift(req.user,currentShift)||!careUnlocked(store,currentShift)){const error=new Error('Ca đã khóa hoặc không còn quyền ghi.');error.status=409;throw error}if(row.performerStaffId&&!(currentShift.assignedStaff||[]).some(x=>String(x.id)===String(row.performerStaffId))){const error=new Error('Phân công người thực hiện đã thay đổi.');error.status=409;throw error}const existing=row.clientRequestId&&store.changeLogs.find(x=>x.clientRequestId===row.clientRequestId&&x.createdBy===row.createdBy);if(existing){Object.assign(row,existing);return}const sr=store.shiftResidents.find(x=>x.shiftId===row.shiftId&&x.residentId===row.residentId);if(!sr||sr.bcareRosterState==='RETAINED')throw Object.assign(new Error('Danh sách NCT đã thay đổi. Vui lòng tải lại ca.'),{status:409});
+  // Snapshot current location at commit time, not from an older client or cached read.
+  Object.assign(row,{residentName:sr.fullName||'',areaId:sr.areaId||null,areaName:sr.areaName||'',roomName:sr.roomName||'',bedName:sr.bedName||'',image:sr.image||''});store.changeLogs.unshift(row);sr.derivedStatus=row.requiresHandover?'REQUIRES_HANDOVER':'RECORDED_CHANGE'});if(vitals?.bloodGlucose!=null&&getPool())await getPool().query(`UPDATE care_glucose_schedules SET next_due_date=($2::date+interval_days),updated_at=NOW() WHERE resident_id=$1 AND enabled`,[row.residentId,dateVN(row.occurredAt)]);await audit(req.user,'CHANGE_CREATE','change_log',row.id,{residentId:row.residentId,category:row.category,priority:row.priority});if(row.attentionLevel==='RED')void notifyUrgentCreated(row).then(result=>result.sent&&audit(req.user,'TELEGRAM_URGENT_SENT','change_log',row.id,{messageId:result.messageId})).catch(error=>console.error('Telegram urgent alert failed:',error.message));res.status(201).json({success:true,data:row});
 });
 router.patch('/change-logs/:id',allowPermission('CARE.UPDATE'),async(req,res)=>{
   const b=req.body||{},s=await getStore(),old=s.changeLogs.find(x=>x.id===req.params.id&&!x.deleted);
@@ -608,7 +615,7 @@ router.post('/toileting-logs',allowPermission('CARE.CREATE'),async(req,res)=>{
     }
     if(!careUnlocked(store,shift))throw Object.assign(new Error('Ca đã ký bàn giao nên bị khóa, không thể thêm ghi nhận.'),{status:422});
     const resident=store.shiftResidents.find(x=>String(x.shiftId)===String(shift.id)&&String(x.residentId)===String(b.residentId)&&visibleByScope(req.user,x)&&String(x.branchId)===String(shift.branchId));
-    if(!resident)throw Object.assign(new Error('NCT không thuộc danh sách ca này.'),{status:422});
+    if(!resident||resident.bcareRosterState==='RETAINED')throw Object.assign(new Error('NCT không còn trong danh sách BCare của ca. Chỉ giữ lịch sử đã ghi.'),{status:422});
     row={id:uuid(),clientRequestId:String(b.clientRequestId||''),shiftId:shift.id,residentId:resident.residentId,
       residentName:resident.fullName||resident.residentName||'',bowelStatus:b.bowelStatus||'NORMAL',urineStatus:b.urineStatus||'NORMAL',
       urineDetail:b.urineStatus==='OTHER'?String(b.urineDetail||'').trim():'',note:String(b.note||'').trim(),

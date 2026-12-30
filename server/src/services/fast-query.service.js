@@ -33,7 +33,7 @@ function mapShiftRow(x){
     branchId:x.branch_id,branchName:x.branch_name_cache||'',areaId:x.area_id_cache,areaName:x.area_name_cache||'',roomId:x.room_id_cache,
     assignedStaffIds:assignedStaff.map(p=>p.id),assignedStaff,assignedStaffNames:assignedStaff.map(p=>p.fullName),
     assignedStaffId:primary?.id||'',assignedStaffName:primary?.fullName||'',primaryRecorderId:primary?.id||'',primaryRecorderName:primary?.fullName||'',primaryRecorderCode:primary?.employeeCode||'',
-    residentCount:Number(x.resident_count||0),autoCreated:!!x.auto_created,createdBy:x.created_by,createdAt:iso(x.created_at),staffUpdatedBy:x.staff_updated_by,staffUpdatedAt:iso(x.staff_updated_at),lockedBy:x.locked_by,lockedAt:iso(x.locked_at)
+    residentCount:Number(x.resident_count||0),autoCreated:!!x.auto_created,createdBy:x.created_by,createdAt:iso(x.created_at),staffUpdatedBy:x.staff_updated_by,staffUpdatedAt:iso(x.staff_updated_at),lockedBy:x.locked_by,lockedAt:iso(x.locked_at),bcareRosterSyncedAt:x.legacy_extra?.bcareRosterSyncedAt||null
   };
 }
 
@@ -75,6 +75,15 @@ export async function getShiftsFast(user){
     ORDER BY s.created_at DESC
   `,params);
   return r.rows.map(mapShiftRow).filter(x=>scopeShift(user,x));
+}
+
+export async function getRosterSyncOptionsFast(){
+  if(!await ready())return null;
+  const result=await getPool().query(`SELECT s.id,s.shift_date,s.shift_type,s.branch_name_cache,s.area_name_cache
+    FROM shifts s WHERE s.status='OPEN' AND s.locked_at IS NULL AND s.locked_by IS NULL
+      AND NOT EXISTS(SELECT 1 FROM handovers h WHERE h.shift_id=s.id AND (h.confirmed_at IS NOT NULL OR h.received_at IS NOT NULL))
+    ORDER BY s.shift_date DESC,s.created_at DESC`);
+  return result.rows.map(s=>({id:s.id,shiftDate:dateOnly(s.shift_date),shiftType:s.shift_type,branchName:s.branch_name_cache,areaName:s.area_name_cache}));
 }
 
 export async function getShiftsPageFast(user,options){
@@ -130,7 +139,7 @@ export async function getShiftDetailFast(user,id){
   const categories=cr.rows.length?await db.query(`SELECT care_record_id,category_code FROM care_record_categories WHERE care_record_id=ANY($1::text[]) ORDER BY category_code`,[cr.rows.map(x=>x.id)]):{rows:[]};
   const categoryMap=new Map();for(const category of categories.rows){const codes=categoryMap.get(category.care_record_id)||[];codes.push(category.category_code);categoryMap.set(category.care_record_id,codes)}
   const imgMap=new Map();for(const i of images.rows){const a=imgMap.get(i.care_record_id)||[];let url=null;if(i.object_key){try{url=await getSignedWoundImageUrl(i.object_key,900)}catch{}}a.push({id:i.id,objectKey:i.object_key||null,dataUrl:url,url,mimeType:i.mime_type||'',sizeBytes:i.size_bytes??null,width:i.width??null,height:i.height??null,createdAt:iso(i.created_at),expiresAt:iso(i.expires_at)});imgMap.set(i.care_record_id,a)}
-  const residents=rr.rows.map(x=>({id:x.id,shiftId:x.shift_id,residentId:x.bcare_resident_id,code:x.code_snapshot,fullName:x.full_name_snapshot,branchId:x.branch_id,branchName:x.branch_name_snapshot,areaId:x.area_id_snapshot,areaName:x.area_name_snapshot,roomId:x.room_id_snapshot,roomName:x.room_name_snapshot,bedName:x.bed_name_snapshot,image:x.image_snapshot,derivedStatus:x.derived_status}));
+  const residents=rr.rows.map(x=>({id:x.id,shiftId:x.shift_id,residentId:x.bcare_resident_id,code:x.code_snapshot,fullName:x.full_name_snapshot,branchId:x.branch_id,branchName:x.branch_name_snapshot,areaId:x.area_id_snapshot,areaName:x.area_name_snapshot,roomId:x.room_id_snapshot,roomName:x.room_name_snapshot,bedName:x.bed_name_snapshot,image:x.image_snapshot,derivedStatus:x.derived_status,bcareRosterState:x.legacy_extra?.bcareRosterState||null}));
   const changes=cr.rows.map(mapCareRow).map(x=>({...x,eventCodes:eventMap.get(x.id)||[x.eventType],categoryCodes:categoryMap.get(x.id)||[x.category],woundImages:imgMap.get(x.id)||[]}));
   const toileting=tr.rows.map(mapToiletRow);
   const openIds=new Set(changes.filter(x=>x.attentionLevel&&x.attentionStatus==='OPEN').map(x=>x.residentId));
@@ -234,7 +243,7 @@ export async function getReportBundleFast(user,{from,to,branchId='',residentId='
     for(const c of changes)c.woundImages=im.get(c.id)||[];
   }
 
-  const residents=residentRows.map(x=>({id:x.id,shiftId:x.shift_id,residentId:x.bcare_resident_id,code:x.code_snapshot,fullName:x.full_name_snapshot,branchId:x.branch_id,branchName:x.branch_name_snapshot,areaId:x.area_id_snapshot,areaName:x.area_name_snapshot,roomId:x.room_id_snapshot,roomName:x.room_name_snapshot,bedName:x.bed_name_snapshot,image:x.image_snapshot,derivedStatus:x.derived_status}));
+  const residents=residentRows.map(x=>({id:x.id,shiftId:x.shift_id,residentId:x.bcare_resident_id,code:x.code_snapshot,fullName:x.full_name_snapshot,branchId:x.branch_id,branchName:x.branch_name_snapshot,areaId:x.area_id_snapshot,areaName:x.area_name_snapshot,roomId:x.room_id_snapshot,roomName:x.room_name_snapshot,bedName:x.bed_name_snapshot,image:x.image_snapshot,derivedStatus:x.derived_status,bcareRosterState:x.legacy_extra?.bcareRosterState||null}));
 
   // 4) Cảnh báo còn tồn: cố ý không giới hạn theo ngày để quản lý thấy việc chưa xử lý.
   const outstandingParams=[];
@@ -624,10 +633,19 @@ async function writeRosterRows(db,shift,items){
   await db.query(`DELETE FROM shift_residents r WHERE r.shift_id=$1 AND NOT(r.bcare_resident_id=ANY($2::text[]))
     AND NOT EXISTS(SELECT 1 FROM care_records c WHERE c.shift_id=r.shift_id AND c.bcare_resident_id=r.bcare_resident_id)
     AND NOT EXISTS(SELECT 1 FROM toileting_logs t WHERE t.shift_id=r.shift_id AND t.bcare_resident_id=r.bcare_resident_id)`,[shift.id,items.map(r=>String(r.id))]);
-    for(const r of items){
+  // Keep historical roster references, but mark them explicitly as no longer on the live roster.
+  await db.query(`UPDATE shift_residents SET legacy_extra=jsonb_set(legacy_extra,'{bcareRosterState}','"RETAINED"'::jsonb,TRUE)
+    WHERE shift_id=$1 AND NOT(bcare_resident_id=ANY($2::text[]))`,[shift.id,items.map(r=>String(r.id))]);
+  for(const r of items){
       await db.query(`INSERT INTO bcare_branches_ref(bcare_branch_id,name_cache,last_synced_at) VALUES($1,$2,NOW()) ON CONFLICT(bcare_branch_id) DO UPDATE SET name_cache=COALESCE(NULLIF(EXCLUDED.name_cache,''),bcare_branches_ref.name_cache),last_synced_at=NOW()`,[String(r.branchId||shift.branchId),String(r.branchName||shift.branchName||'')]);
-      await db.query(`INSERT INTO bcare_residents_ref(bcare_resident_id,code_cache,full_name_cache,branch_id,area_id_cache,area_name_cache,room_id_cache,room_name_cache,bed_name_cache,image_cache,last_synced_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW()) ON CONFLICT(bcare_resident_id) DO UPDATE SET code_cache=EXCLUDED.code_cache,full_name_cache=EXCLUDED.full_name_cache,branch_id=EXCLUDED.branch_id,area_id_cache=EXCLUDED.area_id_cache,area_name_cache=EXCLUDED.area_name_cache,room_id_cache=EXCLUDED.room_id_cache,room_name_cache=EXCLUDED.room_name_cache,bed_name_cache=EXCLUDED.bed_name_cache,image_cache=EXCLUDED.image_cache,last_synced_at=NOW()`,[String(r.id),String(r.code||''),String(r.fullName||''),String(r.branchId||shift.branchId),r.areaId?String(r.areaId):null,String(r.areaName||''),r.roomId?String(r.roomId):null,String(r.roomName||''),String(r.bedName||''),String(r.image||'')]);
-      await db.query(`INSERT INTO shift_residents(id,shift_id,bcare_resident_id,code_snapshot,full_name_snapshot,branch_id,branch_name_snapshot,area_id_snapshot,area_name_snapshot,room_id_snapshot,room_name_snapshot,bed_name_snapshot,image_snapshot,derived_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'NO_RECORDED_CHANGE') ON CONFLICT(shift_id,bcare_resident_id) DO NOTHING`,[uuid(),shift.id,String(r.id),String(r.code||''),String(r.fullName||''),String(r.branchId||shift.branchId),String(r.branchName||shift.branchName||''),r.areaId?String(r.areaId):null,String(r.areaName||''),r.roomId?String(r.roomId):null,String(r.roomName||''),String(r.bedName||''),String(r.image||'')]);
+      await db.query(`INSERT INTO bcare_residents_ref(bcare_resident_id,code_cache,full_name_cache,branch_id,area_id_cache,area_name_cache,room_id_cache,room_name_cache,bed_name_cache,image_cache,active_cache,raw_cache,last_synced_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE,$11::jsonb,NOW()) ON CONFLICT(bcare_resident_id) DO UPDATE SET code_cache=EXCLUDED.code_cache,full_name_cache=EXCLUDED.full_name_cache,branch_id=EXCLUDED.branch_id,area_id_cache=EXCLUDED.area_id_cache,area_name_cache=EXCLUDED.area_name_cache,room_id_cache=EXCLUDED.room_id_cache,room_name_cache=EXCLUDED.room_name_cache,bed_name_cache=EXCLUDED.bed_name_cache,image_cache=EXCLUDED.image_cache,active_cache=EXCLUDED.active_cache,raw_cache=EXCLUDED.raw_cache,last_synced_at=NOW()`,[String(r.id),String(r.code||''),String(r.fullName||''),String(r.branchId||shift.branchId),r.areaId?String(r.areaId):null,String(r.areaName||''),r.roomId?String(r.roomId):null,String(r.roomName||''),String(r.bedName||''),String(r.image||''),JSON.stringify(r)]);
+      await db.query(`INSERT INTO shift_residents(id,shift_id,bcare_resident_id,code_snapshot,full_name_snapshot,branch_id,branch_name_snapshot,area_id_snapshot,area_name_snapshot,room_id_snapshot,room_name_snapshot,bed_name_snapshot,image_snapshot,derived_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'NO_RECORDED_CHANGE') ON CONFLICT(shift_id,bcare_resident_id) DO UPDATE SET
+        code_snapshot=EXCLUDED.code_snapshot,full_name_snapshot=EXCLUDED.full_name_snapshot,
+        branch_id=EXCLUDED.branch_id,branch_name_snapshot=EXCLUDED.branch_name_snapshot,
+        area_id_snapshot=EXCLUDED.area_id_snapshot,area_name_snapshot=EXCLUDED.area_name_snapshot,
+        room_id_snapshot=EXCLUDED.room_id_snapshot,room_name_snapshot=EXCLUDED.room_name_snapshot,
+        bed_name_snapshot=EXCLUDED.bed_name_snapshot,image_snapshot=EXCLUDED.image_snapshot,
+        legacy_extra=shift_residents.legacy_extra-'bcareRosterState'`,[uuid(),shift.id,String(r.id),String(r.code||''),String(r.fullName||''),String(r.branchId||shift.branchId),String(r.branchName||shift.branchName||''),r.areaId?String(r.areaId):null,String(r.areaName||''),r.roomId?String(r.roomId):null,String(r.roomName||''),String(r.bedName||''),String(r.image||'')]);
     }
   const count=await db.query('SELECT COUNT(*)::int AS count FROM shift_residents WHERE shift_id=$1',[shift.id]);
   return Number(count.rows[0].count);
@@ -636,10 +654,12 @@ export async function replaceShiftRosterFast(shift,items){
   if(!await ready())return null;
   invalidateStoreCache();
   const count=await withTransaction(async db=>{
-    const locked=await db.query(`SELECT s.id FROM shifts s WHERE s.id=$1 AND s.status='OPEN'
+    const locked=await db.query(`SELECT s.id FROM shifts s WHERE s.id=$1 AND s.status='OPEN' AND s.locked_at IS NULL AND s.locked_by IS NULL
       AND NOT EXISTS(SELECT 1 FROM handovers h WHERE h.shift_id=s.id AND (h.confirmed_at IS NOT NULL OR h.received_at IS NOT NULL)) FOR UPDATE`,[shift.id]);
     if(!locked.rowCount)throw Object.assign(new Error('Ca đã khóa hoặc đã ký trong lúc tải danh sách NCT.'),{status:409});
-    return writeRosterRows(db,shift,items);
+    const count=await writeRosterRows(db,shift,items);
+    await db.query(`UPDATE shifts SET legacy_extra=jsonb_set(legacy_extra,'{bcareRosterSyncedAt}',to_jsonb(NOW()),TRUE) WHERE id=$1`,[shift.id]);
+    return count;
   });
   invalidateStoreCache();
   return count;

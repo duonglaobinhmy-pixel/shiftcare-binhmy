@@ -4,6 +4,7 @@ import AIAvatarEditor from '../components/AIAvatarEditor';
 import AIPersonalityEditor from '../components/AIPersonalityEditor';
 import {AI_PROFILE_UPDATED} from '../components/AIAvatar';
 import CareIcon from '../components/CareIcon';
+import BCareRosterSync from '../components/BCareRosterSync';
 import {settingsSnapshot,settingsFieldValue,settingsChanges,settingsWritable,describeSettingsError} from '../utils/settings-form';
 import '../styles/settings.css';
 
@@ -58,7 +59,7 @@ export default function System(){
   return <section className="sc-settings">
     <header className="page-head"><div><h1><CareIcon name="settings" size={32}/> Cài đặt hệ thống</h1><p>Quản trị kết nối và cấu hình dịch vụ ShiftCare</p></div><span className="sc-admin-tag"><CareIcon name="lock" size={17}/> Chỉ Admin</span></header>
     <div className={'sc-settings-connection '+(connected?'online':'offline')} role="status"><div><CareIcon name={connected?'check':'incident'} size={22}/><div><strong>{connected?'Đã xác thực API Settings':busy?'Đang kết nối API…':'Chưa kết nối API Settings'}</strong><small>{connected?'Đọc cấu hình từ backend': 'Form cấu hình vẫn hiển thị; chưa thể lưu'}</small></div></div><button type="button" className="secondary" disabled={busy} onClick={reload}><CareIcon name="sync" size={18}/> Tải cấu hình</button></div>
-    <nav className="sc-setting-tabs" aria-label="Nhóm cấu hình">{sections.map(x=><button type="button" aria-pressed={tab===x.id} className={tab===x.id?'active':'secondary'} key={x.id} onClick={()=>{setTab(x.id);setResult(null);setMessage('');setError('')}}><CareIcon name={x.icon}/>{x.title}</button>)}</nav>
+    <nav className="sc-setting-tabs" aria-label="Nhóm cấu hình">{sections.map(x=><button type="button" aria-pressed={tab===x.id} className={tab===x.id?'active':'secondary'} key={x.id} disabled={busy} onClick={()=>{setTab(x.id);setResult(null);setMessage('');setError('')}}><CareIcon name={x.icon}/>{x.title}</button>)}</nav>
     {loadError&&<div className="error" role="alert">{loadError}</div>}
     {data?.warning&&<div className="error" role="alert">{data.warning}</div>}
     {error&&<div className="error" role="alert">{error}</div>}{message&&<div className="sc-success" role="status">{message}</div>}
@@ -75,5 +76,6 @@ export default function System(){
       </>}
       {result&&<div className="sc-setting-note" role="status">{result.ok?'Kết nối thành công':'Kết nối chưa thành công'}{result.message&&<p>{result.message}</p>}{result.steps?.map(x=><p key={x.step}>{x.ok?'✓':'✗'} {x.step}{x.totalItem!=null?' · '+x.totalItem+' hồ sơ':''}</p>)}</div>}
     </form>
+    {tab==='bcare'&&connected&&<div className="panel sc-setting-panel"><BCareRosterSync disabled={busy||!canWrite||Object.keys(changes).length>0} setParentBusy={setBusy}/></div>}
   </section>
 }
