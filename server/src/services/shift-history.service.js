@@ -34,7 +34,7 @@ export function findPreviousShift(store, user, shift) {
   const slot = s => `${s.shiftDate}|${order[s.shiftType] ?? -1}`;
   if (!(shift.shiftType in order)) return null;
   return (store.shifts || []).filter(s =>
-    s.id !== shift.id && s.shiftType in order && canReadShiftHistory(user, s) &&
+    !s.deleted && s.id !== shift.id && s.shiftType in order && canReadShiftHistory(user, s) &&
     scopeId(s.branchId) === scopeId(shift.branchId) &&
     scopeId(s.areaId) === scopeId(shift.areaId) &&
     scopeId(s.roomId) === scopeId(shift.roomId) && slot(s) < slot(shift)

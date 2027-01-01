@@ -325,8 +325,11 @@ router.get('/dashboard',allowPermission('DASHBOARD.VIEW'),async(req,res)=>{
     red:vitalReadings.filter(x=>x.vitals.alertLevel==='RED').length,
     yellow:vitalReadings.filter(x=>x.vitals.alertLevel==='YELLOW').length,
     normal:vitalReadings.filter(x=>!x.vitals.alertLevel||x.vitals.alertLevel==='NORMAL').length};
+  const readingBranches=[...new Map(vitalReadings.map(x=>[String(x.branchId||''),x.branchName||String(x.branchId||'Chưa có cơ sở')])).entries()];
+  const q=String(req.query.q||'').trim().toLocaleLowerCase('vi').slice(0,200),readingBranch=String(req.query.readingBranch||''),level=String(req.query.level||'');
+  const readingRows=(req.query.view==='latest'?[...latestByResident.values()]:vitalReadings).filter(x=>(!readingBranch||String(x.branchId)===readingBranch)&&(!level||(x.vitals?.alertLevel||'NORMAL')===level)&&(!q||[x.residentName,x.residentId,x.branchName,x.areaName,x.roomName,x.bedName,x.createdByName].join(' ').toLocaleLowerCase('vi').includes(q)));
   const activityResidents=new Set(changes.map(x=>x.residentId).filter(Boolean));
-  res.json({success:true,data:{date,todayShifts:shifts.length,uniqueResidents:new Set([...residents.map(x=>x.residentId),...activityResidents]).size,changeLogs:changes.length,openRed:outstanding.filter(x=>x.attentionLevel==='RED').length,openYellow:outstanding.filter(x=>x.attentionLevel==='YELLOW').length,resolvedToday:changes.filter(x=>x.attentionLevel&&x.attentionStatus==='RESOLVED').length,requiresHandover:changes.filter(x=>x.requiresHandover).length,pendingReceive:handovers.filter(x=>x.confirmedAt&&!x.receivedAt).length,byCategory,shiftStatus,alerts,vitalSummary,vitalReadings}});
+  res.json({success:true,data:{date,todayShifts:shifts.length,uniqueResidents:new Set([...residents.map(x=>x.residentId),...activityResidents]).size,changeLogs:changes.length,openRed:outstanding.filter(x=>x.attentionLevel==='RED').length,openYellow:outstanding.filter(x=>x.attentionLevel==='YELLOW').length,resolvedToday:changes.filter(x=>x.attentionLevel&&x.attentionStatus==='RESOLVED').length,requiresHandover:changes.filter(x=>x.requiresHandover).length,pendingReceive:handovers.filter(x=>x.confirmedAt&&!x.receivedAt).length,byCategory,shiftStatus,alerts,vitalSummary,readingBranches,vitalReadings:readingRows}});
 });
 router.get('/shifts/:id/glucose-schedule',allowPermission('SHIFT.VIEW'),async(req,res)=>{
   const store=await getStore(),shift=store.shifts.find(x=>x.id===req.params.id);
@@ -528,38 +531,52 @@ router.patch('/change-logs/:id',allowPermission('CARE.UPDATE'),async(req,res)=>{
   await audit(req.user,'CHANGE_UPDATE','change_log',old.id,{residentId:old.residentId,priority:next.priority});
   res.json({success:true,data:withAttention(next)});
 });
-router.post('/change-logs/:id/resolve',allowPermission('CARE.UPDATE'),async(req,res)=>{
-  const note=normalizeCareText(req.body?.note);
-  if(!hasInitialAction(note))return res.status(422).json({success:false,message:'Vui lòng ghi ngắn kết quả xử lý trước khi hoàn tất.'});
-  const targetId=String(req.body?.targetShiftId||'');
-  let found,duplicate=false;
-  await updateStore(store=>{
-    found=store.changeLogs.find(x=>x.id===req.params.id&&!x.deleted);
-    if(!found||!visibleByScope(req.user,found))throw Object.assign(new Error('Không tìm thấy biến động.'),{status:404});
+// Resolve all selected records atomically; validate every target before committing.
+function resolveRecord(store,user,recordId,targetId,note,carryOnly=false){
+    const found=store.changeLogs.find(x=>String(x.id)===recordId&&!x.deleted);
+    if(!found||!visibleByScope(user,found))throw Object.assign(new Error('Không tìm thấy biến động.'),{status:404});
     const source=store.shifts.find(x=>x.id===found.shiftId);
     const target=targetId?store.shifts.find(x=>x.id===targetId):source;
-    if(!source||!target||!canAccessShift(req.user,target)||!visibleByScope(req.user,source)||!careUnlocked(store,target))
+    if(!source||!target||!canAccessShift(user,target)||!visibleByScope(user,source)||!careUnlocked(store,target))
       throw Object.assign(new Error('Cần ca xử lý đang mở trong đúng cơ sở.'),{status:403});
+    if(carryOnly&&target.id===source.id)throw Object.assign(new Error('Chỉ chọn ghi nhận tồn từ ca trước.'),{status:422});
     if(target.id!==source.id){
       const inRoster=store.shiftResidents.some(x=>x.shiftId===target.id&&String(x.residentId)===String(found.residentId)&&String(x.branchId)===String(target.branchId));
       if(!isEarlierShift(source,target)||!inRoster)throw Object.assign(new Error('NCT không thuộc ca sau được chọn.'),{status:403});
     }
     const normalized=withAttention(found);
     if(!normalized.attentionLevel&&!found.requiresHandover)throw Object.assign(new Error('Ghi nhận này không thuộc danh sách cần xử lý.'),{status:422});
-    if(!isPending(normalized)){duplicate=true;return;}
+    if(!isPending(normalized)){return {found,duplicate:true};}
     found.attentionLevel=normalized.attentionLevel;
     if(normalized.attentionLevel)found.attentionStatus='RESOLVED';
     if(found.requiresHandover)found.followUpStatus='RESOLVED';
-    found.resolutionNote=note;found.resolvedBy=req.user.sub;found.resolvedByName=req.user.fullName;
+    found.resolutionNote=note;found.resolvedBy=user.sub;found.resolvedByName=user.fullName;
     found.resolvedAt=new Date().toISOString();found.resolvedInShiftId=target.id;
     // Populate both relational columns and existing extra metadata.
-    found.attentionResolvedAt=found.resolvedAt;found.attentionResolvedBy=req.user.sub;
+    found.attentionResolvedAt=found.resolvedAt;found.attentionResolvedBy=user.sub;
+    return {found,duplicate:false};
+
+}
+async function resolveRecords(req,res,bulk=false){
+  const note=normalizeCareText(req.body?.note);
+  if(!hasInitialAction(note)||note.length>2000)return res.status(422).json({success:false,message:'Nhập kết quả xử lý thực tế (tối đa 2000 ký tự).'});
+  const targetId=String(req.body?.targetShiftId||'');
+  const ids=bulk?(Array.isArray(req.body?.ids)?[...new Set(req.body.ids.map(String))]:[]):[req.params.id];
+  if(!ids.length||ids.length>500||(bulk&&(!targetId||req.body.confirm!==true)))return res.status(422).json({success:false,message:'Chọn 1–500 ghi nhận và xác nhận đã kiểm tra kết quả.'});
+  let results;
+  await updateStore(store=>{
+    results=ids.map(recordId=>resolveRecord(store,req.user,recordId,targetId,note,bulk));
+    for(const {found,duplicate} of results)if(!duplicate)store.auditLogs.unshift({id:uuid(),actorId:req.user.sub,actorName:req.user.fullName||req.user.username,role:req.user.role,branchId:found.branchId,action:'CHANGE_RESOLVE',objectType:'change_log',objectId:found.id,detail:{residentId:found.residentId,note,sourceShiftId:found.shiftId,resolvedInShiftId:found.resolvedInShiftId},occurredAt:found.resolvedAt});
   });
-  if(duplicate)return res.json({success:true,data:withAttention(found),duplicate:true});
-  await audit(req.user,'CHANGE_RESOLVE','change_log',found.id,{residentId:found.residentId,note,sourceShiftId:found.shiftId,resolvedInShiftId:found.resolvedInShiftId});
-  if(found.attentionLevel==='RED')void notifyUrgentResolved(found).then(result=>result.sent&&audit(req.user,'TELEGRAM_URGENT_RESOLVED','change_log',found.id,{messageId:result.messageId})).catch(error=>console.error('Telegram resolved alert failed:',error.message));
-  res.json({success:true,data:withAttention(found)});
-});
+  for(const {found,duplicate} of results){
+    if(duplicate)continue;
+    if(found.attentionLevel==='RED')void notifyUrgentResolved(found).then(result=>result.sent&&audit(req.user,'TELEGRAM_URGENT_RESOLVED','change_log',found.id,{messageId:result.messageId})).catch(error=>console.error('Telegram resolved alert failed:',error.message));
+  }
+  alertCountsCache.clear();
+  return res.json({success:true,data:bulk?results.map(({found,duplicate})=>({id:found.id,duplicate})):withAttention(results[0].found),duplicate:results.every(r=>r.duplicate)});
+}
+router.post('/change-logs/resolve-batch',allowPermission('CARE.UPDATE'),(req,res)=>resolveRecords(req,res,true));
+router.post('/change-logs/:id/resolve',allowPermission('CARE.UPDATE'),(req,res)=>resolveRecords(req,res));
 router.patch('/change-logs/:id/resolution',allowPermission('CARE.UPDATE'),async(req,res)=>{
   const note=normalizeCareText(req.body?.note),reason=String(req.body?.reason||'').trim();
   if(!hasInitialAction(note)||!reason||reason.length>1000||typeof req.body?.expectedNote!=='string')
@@ -647,7 +664,7 @@ router.delete('/toileting-logs/:id',allowPermission('CARE.DELETE'),async(req,res
 });
 
 router.get('/shifts/:id/handover-preview',allowPermission('HANDOVER.VIEW','HANDOVER.SIGN','HANDOVER.RECEIVE'),async(req,res)=>{
-  const s=await getStore(),shift=s.shifts.find(x=>x.id===req.params.id);if(!shift||!canAccessShift(req.user,shift))return res.status(404).json({success:false,message:'Không tìm thấy ca hoặc bạn không thuộc ca trực'});const residents=s.shiftResidents.filter(x=>x.shiftId===shift.id),changes=s.changeLogs.filter(x=>x.shiftId===shift.id&&!x.deleted).map(withAttention),toilets=s.toiletingLogs.filter(x=>x.shiftId===shift.id&&!x.deleted),changed=new Set(changes.map(x=>x.residentId)),handover=s.handovers.find(x=>x.shiftId===shift.id)||null,openAttention=prioritizeOutstanding(changes);res.json({success:true,data:{shift,handover,assignedStaff:shift.assignedStaff||[],summary:{totalResidents:residents.length,noRecordedChange:residents.length-changed.size,changed:changed.size,requiresHandover:changes.filter(x=>x.requiresHandover).length,openRed:openAttention.filter(x=>x.attentionLevel==='RED').length,openYellow:openAttention.filter(x=>x.attentionLevel==='YELLOW').length,toiletingAbnormal:toilets.filter(x=>x.bowelStatus!=='NORMAL'||x.urineStatus!=='NORMAL').length},changes,carriedForward:carryForward({...s,changeLogs:s.changeLogs.map(withAttention)},shift,residents),handoverItems:changes.filter(x=>x.requiresHandover||(x.attentionLevel&&x.attentionStatus==='OPEN')),toileting:toilets.filter(x=>x.bowelStatus!=='NORMAL'||x.urineStatus!=='NORMAL')}});
+  const s=await getStore(),shift=s.shifts.find(x=>x.id===req.params.id);if(!shift||!canAccessShift(req.user,shift))return res.status(404).json({success:false,message:'Không tìm thấy ca hoặc bạn không thuộc ca trực'});const residents=s.shiftResidents.filter(x=>x.shiftId===shift.id),changes=s.changeLogs.filter(x=>x.shiftId===shift.id&&!x.deleted).map(withAttention),toilets=s.toiletingLogs.filter(x=>x.shiftId===shift.id&&!x.deleted),changed=new Set(changes.map(x=>x.residentId)),handover=s.handovers.find(x=>x.shiftId===shift.id)||null,openAttention=prioritizeOutstanding(changes);res.json({success:true,data:{shift,handover,assignedStaff:shift.assignedStaff||[],summary:{totalResidents:residents.length,noRecordedChange:residents.length-changed.size,changed:changed.size,requiresHandover:changes.filter(x=>x.requiresHandover).length,openRed:openAttention.filter(x=>x.attentionLevel==='RED').length,openYellow:openAttention.filter(x=>x.attentionLevel==='YELLOW').length,toiletingAbnormal:toilets.filter(x=>x.bowelStatus!=='NORMAL'||x.urineStatus!=='NORMAL').length},changes,carriedForward:carryForward({...s,changeLogs:s.changeLogs.map(withAttention)},shift,residents),handoverItems:changes.filter(isPending),toileting:toilets.filter(x=>x.bowelStatus!=='NORMAL'||x.urineStatus!=='NORMAL')}});
 });
 router.post('/shifts/:id/handover/confirm',allowPermission('HANDOVER.SIGN'),async(req,res)=>{
   const s=await getStore(),shift=s.shifts.find(x=>x.id===req.params.id);if(!shift||!canAccessShift(req.user,shift))return res.status(404).json({success:false,message:'Không tìm thấy ca hoặc bạn không thuộc ca trực'});if(shift.status!=='OPEN')return res.status(422).json({success:false,message:'Ca chưa ở trạng thái mở để ký bàn giao.'});if(!req.body?.confirm)return res.status(422).json({success:false,message:'Chưa xác nhận đã rà soát ca.'});const assigned=Array.isArray(shift.assignedStaff)?shift.assignedStaff:[];if(assigned.length<2)return res.status(422).json({success:false,message:'Ca chưa đủ tối thiểu 2 nhân sự nên không được ký bàn giao.'});const selectedIds=[...new Set((Array.isArray(req.body?.participantIds)?req.body.participantIds:[]).map(String))];const assignedIds=assigned.map(x=>x.id);if(selectedIds.length!==assignedIds.length||assignedIds.some(id=>!selectedIds.includes(id)))return res.status(422).json({success:false,message:'Phải chọn xác nhận đầy đủ tất cả nhân sự đã được phân công trong ca.'});let handover;const confirmedAt=new Date().toISOString();await updateStore(store=>{const storedShift=store.shifts.find(x=>x.id===shift.id);if(!storedShift)throw new Error('Ca không còn tồn tại.');if(storedShift.status!=='OPEN'){const error=new Error('Ca đã khóa hoặc đã bàn giao.');error.status=409;throw error}if((storedShift.assignedStaff||[]).length!==selectedIds.length||(storedShift.assignedStaff||[]).some(x=>!selectedIds.includes(x.id))){const error=new Error('Phân công đã thay đổi; tải lại ca trước khi ký.');error.status=409;throw error}handover=store.handovers.find(x=>x.shiftId===shift.id);if(!handover){handover={id:uuid(),shiftId:shift.id,branchId:shift.branchId,version:1};store.handovers.push(handover)}handover.summaryNote=req.body?.note||'';handover.confirmedBy=req.user.sub;handover.confirmedByName=req.user.fullName;handover.confirmedAt=confirmedAt;handover.participants=assigned.map(x=>({userId:x.id,username:x.username,employeeCode:x.employeeCode||x.username,fullName:x.fullName,acknowledged:true,acknowledgedAt:confirmedAt,recordedBy:req.user.sub}));storedShift.status='HANDOVER_CONFIRMED';storedShift.lockedAt=confirmedAt;storedShift.lockedBy=req.user.sub});await audit(req.user,'HANDOVER_CONFIRM','handover',handover.id,{participantIds:selectedIds,participantNames:assigned.map(x=>x.fullName)});res.json({success:true,data:handover});
@@ -716,7 +733,12 @@ router.get('/reports',allowPermission('REPORT.VIEW'),async(req,res)=>{
   for(const row of residentMap.values()){row.redOpen=activePriority.get(`${row.branchId}:${row.residentId}`)==='RED'?1:0;row.yellowOpen=activePriority.get(`${row.branchId}:${row.residentId}`)==='YELLOW'?1:0}
   for(const row of branchSummaries){const items=outstanding.filter(x=>String(x.branchId)===String(row.branchId));row.redOpen=items.filter(x=>x.attentionLevel==='RED').length;row.yellowOpen=items.filter(x=>x.attentionLevel==='YELLOW').length}
   const residentSummaries=[...residentMap.values()].sort((a,b)=>(b.redOpen-a.redOpen)||(b.yellowOpen-a.yellowOpen)||(b.changeCount-a.changeCount)||String(a.residentName).localeCompare(String(b.residentName),'vi'));
-  res.json({success:true,data:{from:range.from,to:range.to,branchId,shifts:shifts.length,uniqueResidents:new Set(residentSummaries.map(x=>String(x.residentId))).size,changes:changes.length,openRed:outstanding.filter(x=>x.attentionLevel==='RED').length,openYellow:outstanding.filter(x=>x.attentionLevel==='YELLOW').length,resolvedToday:resolvedInRange.length,resolutionRate:attentionInRange.length?Math.round(resolvedInRange.length*100/attentionInRange.length):null,requiresHandover:changes.filter(x=>x.requiresHandover).length,toiletingLogs:toilets.length,toiletingAbnormal:toilets.filter(x=>x.bowelStatus!=='NORMAL'||x.urineStatus!=='NORMAL').length,byCategory,byArea,branchSummaries,shiftDetails,residentSummaries,outstanding,details:[...changes].sort((a,b)=>String(b.occurredAt||b.createdAt).localeCompare(String(a.occurredAt||a.createdAt))),toiletingDetails:[...toilets].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))}});
+  const query=String(req.query.q||'').trim().toLocaleLowerCase('vi').slice(0,200),risk=String(req.query.risk||'ALL');
+  const filteredResidentSummaries=residentSummaries.filter(x=>{
+    if(risk==='RED'&&!x.redOpen||risk==='YELLOW'&&!x.yellowOpen||risk==='HANDOVER'&&!x.handoverCount||risk==='TOILETING'&&!x.toiletingAbnormal)return false;
+    return !query||[x.residentName,x.areaName,x.roomName,x.bedName].filter(Boolean).join(' ').toLocaleLowerCase('vi').includes(query);
+  });
+  res.json({success:true,data:{from:range.from,to:range.to,branchId,shifts:shifts.length,uniqueResidents:new Set(residentSummaries.map(x=>String(x.residentId))).size,changes:changes.length,openRed:outstanding.filter(x=>x.attentionLevel==='RED').length,openYellow:outstanding.filter(x=>x.attentionLevel==='YELLOW').length,resolvedToday:resolvedInRange.length,resolutionRate:attentionInRange.length?Math.round(resolvedInRange.length*100/attentionInRange.length):null,requiresHandover:changes.filter(x=>x.requiresHandover).length,toiletingLogs:toilets.length,toiletingAbnormal:toilets.filter(x=>x.bowelStatus!=='NORMAL'||x.urineStatus!=='NORMAL').length,byCategory,byArea,branchSummaries,shiftDetails,residentSummaries:filteredResidentSummaries,outstanding,details:[...changes].sort((a,b)=>String(b.occurredAt||b.createdAt).localeCompare(String(a.occurredAt||a.createdAt))),toiletingDetails:[...toilets].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))}});
 });
 
 router.get('/reports/staff/calendar',allowPermission('REPORT.VIEW'),async(req,res)=>{
@@ -725,6 +747,7 @@ router.get('/reports/staff/calendar',allowPermission('REPORT.VIEW'),async(req,re
   const staffId=String(req.query.staffId||'');
   const options={from:range.from,to:range.to,branchId,staffId};
   const data=await getStaffCalendarFast(req.user,options) || staffCalendarReport(await getStore(),req.user,options);
+  if(req.query.includeStaff==='1')return res.json({success:true,data,staff:await staffReportData(req)});
   res.json({success:true,data});
 });
 
@@ -737,7 +760,7 @@ router.get('/reports/staff/day',allowPermission('REPORT.VIEW'),async(req,res)=>{
   res.json({success:true,data});
 });
 
-router.get('/reports/staff',allowPermission('REPORT.VIEW'),async(req,res)=>{
+async function staffReportData(req){
   const range=reportRange(req.query),branchId=req.user.role==='ADMIN'?String(req.query.branchId||''):String(req.user.branchId||'');
   const fast=await getStaffReportBundleFast(req.user,{from:range.from,to:range.to,branchId});
   const store=fast?null:await getStore();
@@ -751,8 +774,9 @@ router.get('/reports/staff',allowPermission('REPORT.VIEW'),async(req,res)=>{
   for(const shift of shifts){for(const person of (shift.assignedStaff||[])){const row=ensurePerson(person,shift.branchName||'');row.shiftCount++;if(String(person.id)===String(shift.primaryRecorderId))row.primaryCount++;row.shiftIds.push(shift.id);row.shifts.push({id:shift.id,shiftDate:shift.shiftDate,shiftType:shift.shiftType,status:shift.status,areaName:shift.areaName||'Toàn cơ sở',branchName:shift.branchName||'',handover:!!handovers.find(h=>h.shiftId===shift.id&&h.confirmedAt),staff:(shift.assignedStaff||[]).map(p=>({id:p.id,employeeCode:p.employeeCode||'',fullName:p.fullName||''}))})}}
   for(const c of changes){const shift=shifts.find(s=>String(s.id)===String(c.shiftId));for(const person of (shift?.assignedStaff||[]).filter(person=>String(person.id)===String(c.performerStaffId||''))){const row=ensurePerson(person,shift?.branchName||'');row.changeCount++;if(attentionLevel(c)==='RED')row.redCount++;if(attentionStatus(c)==='OPEN')row.openCount++}}
   const staffDetails=[...byId.values()].filter(x=>x.shiftCount||x.changeCount).sort((a,b)=>String(a.fullName).localeCompare(String(b.fullName),'vi'));
-  res.json({success:true,data:{from:range.from,to:range.to,branchId,calendar,staffDetails,activityChanges:changes.length,attribution:'performer',unattributedChanges:changes.filter(x=>!x.performerStaffId).length}});
-});
+  return {from:range.from,to:range.to,branchId,calendar,staffDetails,activityChanges:changes.length,attribution:'performer',unattributedChanges:changes.filter(x=>!x.performerStaffId).length};
+}
+router.get('/reports/staff',allowPermission('REPORT.VIEW'),async(req,res)=>res.json({success:true,data:await staffReportData(req)}));
 router.get('/reports/resident/:residentId',allowPermission('REPORT.VIEW'),async(req,res)=>{
   const allHistory=req.query.allHistory==='1';
   const range=allHistory?{from:'0001-01-01',to:'9999-12-30',inRange:()=>true}:reportRange(req.query),residentId=String(req.params.residentId),branchId=req.user.role==='ADMIN'?String(req.query.branchId||''):String(req.user.branchId||'');

@@ -7,8 +7,9 @@ const inside=(date,f)=>date>=f.from&&date<=f.to;
 export function legacyReportState(legacy,branchId){
   const shifts=(legacy.shifts||[]).filter(s=>s.branchId===branchId).map(s=>({...s,businessDate:s.shiftDate,legacy:true}));const shiftMap=new Map(shifts.map(s=>[s.id,s]));
   const roster=(legacy.shiftResidents||[]).filter(r=>shiftMap.has(r.shiftId)).map(r=>({...r,id:r.residentId,residentId:r.residentId,name:r.residentName||r.fullName||'',zoneId:r.areaId||null,zoneName:r.areaName||'Chưa xác định',floorId:r.floorId||null,floorName:r.floorName||'',businessDate:shiftMap.get(r.shiftId).businessDate,legacy:true}));
+  const rosterIndex=new Map(roster.map(r=>[JSON.stringify([r.shiftId,r.residentId]),r]));
   const activities=[...(legacy.changeLogs||[]),...(legacy.toiletingLogs||[])].filter(a=>!a.deleted&&shiftMap.has(a.shiftId)).map(a=>{
-    const shift=shiftMap.get(a.shiftId),resident=roster.find(r=>r.shiftId===a.shiftId&&r.residentId===a.residentId);
+    const shift=shiftMap.get(a.shiftId),resident=rosterIndex.get(JSON.stringify([a.shiftId,a.residentId]));
     return {...a,businessDate:shift.businessDate,shiftType:shift.shiftType,zoneId:a.areaId||resident?.zoneId||null,zoneName:a.areaName||resident?.zoneName||'Chưa xác định',floorId:a.floorId||null,floorName:a.floorName||'',occurredAt:a.occurredAt||a.createdAt,savedAt:a.savedAt||a.createdAt,enteredByUserId:a.createdBy,enteredByName:a.createdByName||'',performedByStaffId:a.performedByStaffId||null,performedByStaffName:a.performedByStaffName||'',coPerformerIds:a.coPerformerIds||[],content:a.content||a.note||'',category:a.category||'TOILETING',legacy:true};
   });
   const assignments=shifts.flatMap(s=>(s.assignedStaff||[]).map(p=>({id:`legacy:${s.id}:${p.id}`,branchId,shiftId:s.id,zoneId:s.areaId||null,zoneName:s.areaName||'Chưa xác định',floorId:null,staffId:p.id,staffName:p.fullName,employeeCode:p.employeeCode,linkedUserId:p.userId||null,businessDate:s.businessDate,legacy:true,status:'PLANNED',function:p.id===s.primaryRecorderId?'RECORDER':'DUTY'})));
@@ -31,7 +32,7 @@ export function buildReport(states,user,q={},asOf=nowISO()){
   const scopes=flatten('scopes').filter(s=>spatial(s)&&inside(s.businessDate,f)&&shiftType(s));
   const locationRows=flatten('locations');
   const roster=states.flatMap(s=>s.residents||[]).flatMap(r=>{
-    if(r.legacy)return visible(user,r)&&spatial(r)&&inside(r.businessDate,f)?[r]:[];
+    if(r.legacy)return visible(user,r)&&spatial(r)&&shiftType(r)&&inside(r.businessDate,f)?[r]:[];
     const histories=locationRows.filter(l=>l.residentId===r.id&&l.branchId===r.branchId&&l.validFrom<f.endExclusive&&(!l.validTo||l.validTo>f.startInclusive)&&spatial(l));
     return histories.flatMap(l=>{
       const located={...r,...l,id:r.id,residentId:r.id,name:r.name};

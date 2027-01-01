@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import {useQueryFilter} from '../utils/use-query-filter';
 import ReportTrend, {dayRows} from '../components/ReportTrend';
 import {useAuth} from '../context/AuthContext';
 import { api } from '../services/api';
@@ -41,17 +42,15 @@ export default function StaffReports() {
   const navigate = useNavigate();
   const {user}=useAuth();
   const [staffData,setStaffData]=useState(null);
-  const [searchParams, setSearchParams] = useSearchParams();
-
-  const [month, setMonth] = useState(searchParams.get('month') || monthOf(today()));
-  const [branchId, setBranchId] = useState(user.role==='ADMIN'?(searchParams.get('branchId')||''):(user.branchId||''));
-  const [staffId, setStaffId] = useState(searchParams.get('staffId') || '');
+  const [draft,setDraft,applied]=useQueryFilter({month:monthOf(today()),branchId:user.branchId||'',staffId:''});
+  const {month,branchId,staffId}=draft;
+  const setMonth=month=>setDraft(v=>({...v,month})),setBranchId=branchId=>setDraft(v=>({...v,branchId,staffId:''})),setStaffId=staffId=>setDraft(v=>({...v,staffId}));
   const [branches, setBranches] = useState([]);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
 
-  const bounds = useMemo(() => monthBounds(month), [month]);
+  const bounds = useMemo(() => monthBounds(applied.month), [applied.month]);
   const cells = useMemo(() => buildCalendarCells(month), [month]);
   const dayMap = useMemo(() => new Map((data?.days || []).map(x => [x.date, x])), [data]);
 
@@ -66,9 +65,9 @@ export default function StaffReports() {
     setLoading(true);
     setErr('');
     setData(null);setStaffData(null);
-    Promise.all([api.staffCalendar(bounds.from,bounds.to,branchId,staffId),api.staffReports(bounds.from,bounds.to,branchId)])
-      .then(([r,staff]) => {
-        if(alive){setData(r.data||null);setStaffData(staff.data||null);}
+    api.staffCalendar(bounds.from,bounds.to,applied.branchId,applied.staffId,true)
+      .then(r => {
+        if(alive){setData(r.data||null);setStaffData(r.staff||null);}
       })
       .catch(e => {
         if (alive) setErr(e.message);
@@ -77,15 +76,7 @@ export default function StaffReports() {
         if (alive) setLoading(false);
       });
     return () => { alive = false; };
-  }, [bounds.from, bounds.to, branchId, staffId]);
-
-  useEffect(() => {
-    const q = {};
-    if (month) q.month = month;
-    if (branchId) q.branchId = branchId;
-    if (staffId) q.staffId = staffId;
-    setSearchParams(q, { replace: true });
-  }, [month, branchId, staffId, setSearchParams]);
+  }, [bounds.from, bounds.to, applied.branchId, applied.staffId]);
 
   const staffStats=useMemo(()=>(staffData?.staffDetails||[]).filter(p=>!staffId||String(p.id)===String(staffId)).map(p=>{
     const shifts=(p.shifts||[]).filter(s=>s.shiftDate>=bounds.from&&s.shiftDate<=bounds.to);

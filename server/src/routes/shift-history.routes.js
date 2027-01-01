@@ -8,12 +8,13 @@ const route=(url,fn)=>router.get(url,(req,res,next)=>Promise.resolve(fn(req,res)
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function date(value){if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||Number.isNaN(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw Object.assign(new Error('Ngày không hợp lệ.'),{status:400});return value}
 route('/',async(req,res)=>{
- const from=date(String(req.query.from||today())),to=date(String(req.query.to||from));
+ const latest=!req.query.from&&!req.query.to;
+ const from=date(String(req.query.from||req.query.to||today())),to=date(String(req.query.to||req.query.from||from));
  if(from>to)throw Object.assign(new Error('Từ ngày phải trước hoặc bằng đến ngày.'),{status:400});
  const type=String(req.query.shiftType||'');if(type&&!['MORNING','AFTERNOON','NIGHT'].includes(type))throw Object.assign(new Error('Loại ca không hợp lệ.'),{status:400});
  const store=await getStore();
- const shifts=(store.shifts||[]).filter(s=>canReadShiftHistory(req.user,s)&&s.shiftDate>=from&&s.shiftDate<=to&&(!type||s.shiftType===type)).sort((a,b)=>String(b.shiftDate).localeCompare(String(a.shiftDate))||String(a.shiftType).localeCompare(String(b.shiftType)));
- const data=shifts.map(s=>{const report=shiftHistorySummary(store,s);return{...s,residentCount:report.summary.rosterResidents,summary:report.summary,handoverConfirmedAt:report.handover?.confirmedAt||null}});
+ const shifts=(store.shifts||[]).filter(s=>!s.deleted&&canReadShiftHistory(req.user,s)&&(latest||(s.shiftDate>=from&&s.shiftDate<=to))&&(!type||s.shiftType===type)).sort((a,b)=>String(b.shiftDate).localeCompare(String(a.shiftDate))||({NIGHT:2,AFTERNOON:1,MORNING:0}[b.shiftType]??-1)-({NIGHT:2,AFTERNOON:1,MORNING:0}[a.shiftType]??-1));
+ const data=(latest?shifts.slice(0,12):shifts).map(s=>{const report=shiftHistorySummary(store,s);return{...s,residentCount:report.summary.rosterResidents,summary:report.summary,handoverConfirmedAt:report.handover?.confirmedAt||null}});
  res.json({success:true,data});
 });
 // Full resident history in the selected shift's branch, with independent read authorization.

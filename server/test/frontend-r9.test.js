@@ -43,8 +43,9 @@ test('mounted alert bell uses the lightweight endpoint, not the full dashboard',
   const source=await readFile(new URL('../../client/src/components/AlertBell.jsx',import.meta.url),'utf8');
   assert.match(source,/api\.alertCounts\(\)/);
   assert.doesNotMatch(source,/api\.dashboard\(|setInterval\(/);
-  assert.doesNotMatch(source,/setTimeout\(|setInterval\(/);
-  assert.match(source,/claimInitial/);
+  assert.match(source,/setTimeout\(refresh,15000\)/);
+  assert.match(source,/document\.hidden/);
+  assert.match(source,/inFlight/);
 });
 test('operational reports load by filter or manual refresh, not polling',async()=>{
   const source=await readFile(new URL('../../client/src/pages/OperationsReports.jsx',import.meta.url),'utf8');

@@ -8,8 +8,8 @@ import { readOperations, transactOperations } from '../services/operations-store
 import * as D from '../services/operations-domain.service.js';
 import { buildReport, legacyReportState, csvReport } from '../services/operations-report.service.js';
 
-const router=Router();router.use(authenticate);
-const route=(method,url,handler)=>router[method](url,(req,res,next)=>Promise.resolve(handler(req,res)).catch(next));
+const router=Router();
+const route=(method,url,handler)=>router[method](url,authenticate,(req,res,next)=>Promise.resolve(handler(req,res)).catch(next));
 const allowedBranches=user=>CARE_BRANCHES.filter(b=>user.role==='ADMIN'||D.grants(user).some(g=>String(g.branchId)===b.id));
 function branch(req){const id=String(req.body?.branchId||req.query.branchId||req.user.branchId||'');if(!allowedBranches(req.user).some(b=>b.id===id))D.fail('Cơ sở ngoài phạm vi được cấp.',403);return id}
 const ok=(res,data)=>res.json({success:true,data});
@@ -18,8 +18,12 @@ route('get','/operations/bootstrap',async(req,res)=>{
   const id=branch(req);if(!['SHIFT.VIEW','REPORT.VIEW','CSKH.VIEW'].some(p=>req.user.permissions?.includes(p))&&req.user.role!=='ADMIN')D.fail('Không có quyền xem.',403);
   const [state,legacy,users]=await Promise.all([readOperations(id),getStore(),getUsers()]);
   const view=k=>state[k].filter(r=>['zones','floors','rooms','schedules','shifts'].includes(k)?D.containerVisible(req.user,r):D.visible(req.user,r));
+  const legacyRoster=(legacy.shiftResidents||[]).filter(r=>String(r.branchId)===id&&D.visible(req.user,r));
+  const legacyZones=[...new Map(legacyRoster.filter(r=>r.areaId).map(r=>[String(r.areaId),{id:String(r.areaId),name:r.areaName||String(r.areaId),branchId:id}])).values()];
+  const legacyFloors=[...new Map(legacyRoster.filter(r=>r.floorId).map(r=>[String(r.floorId),{id:String(r.floorId),name:r.floorName||String(r.floorId),zoneId:String(r.areaId||''),branchId:id}])).values()];
+  const merge=(a,b)=>[...new Map([...b,...a].map(r=>[String(r.id),r])).values()];
   // Assignment selection exposes staff identifiers only, never passwords or medical fields.
-  ok(res,{branches:allowedBranches(req.user),zones:view('zones'),floors:view('floors'),rooms:view('rooms'),schedules:view('schedules'),staff:(legacy.staffMembers||[]).filter(s=>s.branchId===id&&!s.deleted&&s.active!==false).map(s=>({id:s.id,fullName:s.fullName,employeeCode:s.employeeCode,areaId:s.areaId,areaName:s.areaName})),residents:view('residents'),users:users.filter(u=>u.active!==false&&(u.branchId===id||D.grants(u).some(g=>g.branchId===id))).map(u=>({id:u.id,fullName:u.fullName})),shifts:view('shifts')});
+  ok(res,{branches:allowedBranches(req.user),zones:merge(view('zones'),legacyZones),floors:merge(view('floors'),legacyFloors),rooms:view('rooms'),schedules:view('schedules'),staff:(legacy.staffMembers||[]).filter(s=>s.branchId===id&&!s.deleted&&s.active!==false).map(s=>({id:s.id,fullName:s.fullName,employeeCode:s.employeeCode,areaId:s.areaId,areaName:s.areaName})),residents:view('residents'),users:users.filter(u=>u.active!==false&&(u.branchId===id||D.grants(u).some(g=>g.branchId===id))).map(u=>({id:u.id,fullName:u.fullName})),shifts:view('shifts')});
 });
 route('post','/operations/org/:kind',mutation('SYSTEM.UPDATE',(s,r,id)=>D.configureOrg(s,r.user,id,r.params.kind,r.body)));
 route('post','/operations/residents/sync',async(req,res)=>{
@@ -45,8 +49,8 @@ route('post','/operations/scopes/:id/sign',mutation('HANDOVER.SIGN',(s,r)=>D.sig
 route('post','/operations/scopes/:id/receive',mutation('HANDOVER.RECEIVE',(s,r)=>D.receiveScope(s,r.user,r.params.id,r.body)));
 async function reportFor(req){
   D.requirePermission(req.user,req.path.startsWith('/cskh')?'CSKH.VIEW':'REPORT.VIEW');const requested=req.query.branchId||req.body?.branchId;const branches=allowedBranches(req.user).filter(b=>!requested||b.id===requested);if(requested&&!branches.length)D.fail('Cơ sở ngoài phạm vi.',403);
-  const legacy=await getStore(),states=[];for(const b of branches){const current=await readOperations(b.id);states.push(current,legacyReportState(legacy,b.id))}
-  const q=req.method==='POST'?req.body:req.query;const cutoff=q.cutoff?D.instant(q.cutoff):D.nowISO();if(cutoff>D.nowISO())D.fail('Mốc báo cáo không được ở tương lai.');const report=buildReport(states,req.user,q,cutoff);report.fingerprint=createHash('sha256').update(JSON.stringify({totals:report.totals,revision:report.revision})).digest('hex');return report;
+  const [legacy,...current]=await Promise.all([getStore(),...branches.map(b=>readOperations(b.id))]);const states=branches.flatMap((b,i)=>[current[i],legacyReportState(legacy,b.id)]);
+  const q=req.method==='POST'?req.body:req.query;const cutoff=q.cutoff?D.instant(q.cutoff):D.nowISO();if(cutoff>D.nowISO())D.fail('Mốc báo cáo không được ở tương lai.');const report=buildReport(states,req.user,q,cutoff);report.operationsMode=current.some(s=>s.sourceMode==='LEGACY_ARCHIVED')?'LEGACY_ARCHIVED':'ACTIVE';report.fingerprint=createHash('sha256').update(JSON.stringify({totals:report.totals,revision:report.revision})).digest('hex');return report;
 }
 route('get','/reporting/overview',async(req,res)=>ok(res,await reportFor(req)));
 route('get','/cskh/daily',async(req,res)=>ok(res,await reportFor(req)));

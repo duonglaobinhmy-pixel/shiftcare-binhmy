@@ -12,11 +12,20 @@ export default function AlertBell(){
   const snapshot=useSyncExternalStore(alertSnapshot.subscribe,()=>alertSnapshot.get(token),()=>null);
   const last=useRef({token:'',userScope:'',red:null});
   useEffect(()=>{
-    // The dashboard already returns the same global outstanding counts.
-    // Only if landing outside dashboard, attempt the lightweight endpoint once.
-    if(!canViewDashboard||pathname==='/'||!alertSnapshot.claimInitial(token))return;
-    api.alertCounts().catch(()=>{});
-  },[canViewDashboard,pathname,token,userScope]);
+    if(!canViewDashboard||!token)return;
+    let timer,stopped=false,inFlight=false;
+    const refresh=async()=>{
+      clearTimeout(timer);
+      if(stopped||document.hidden||!navigator.onLine||inFlight)return;
+      inFlight=true;
+      try{await api.alertCounts()}catch{}finally{inFlight=false;if(!stopped&&!document.hidden)timer=setTimeout(refresh,15000)}
+    };
+    // Lightweight count endpoint only, never reload the dashboard.
+    timer=setTimeout(refresh,pathname==='/'?15000:0);
+    const wake=()=>{if(!document.hidden)refresh();else clearTimeout(timer)};
+    document.addEventListener('visibilitychange',wake);window.addEventListener('online',wake);
+    return()=>{stopped=true;clearTimeout(timer);document.removeEventListener('visibilitychange',wake);window.removeEventListener('online',wake)};
+  },[canViewDashboard,token,userScope]);
   useEffect(()=>{
     if(last.current.token!==token||last.current.userScope!==userScope)last.current={token,userScope,red:null};
     if(!canViewDashboard||!snapshot||snapshot.stale)return;

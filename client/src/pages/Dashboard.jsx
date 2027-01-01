@@ -1,6 +1,7 @@
 import { attentionProgressLabel } from '../utils/attention-progress.js';
 import { displayLabel } from '../utils/display-labels';
 import { useEffect,useMemo,useRef,useState } from 'react';
+import {useQueryFilter} from '../utils/use-query-filter';
 import { Link } from 'react-router-dom';
 import { api } from '../services/api';
 import {alertUserScope} from '../utils/alert-snapshot';
@@ -24,18 +25,22 @@ function exportReadings(rows,date){
 
 export default function Dashboard(){
   const {user,can}=useAuth();
-  const [date,setDate]=useState(today()),[loaded,setD]=useState(null),[err,setErr]=useState(''),[loading,setLoading]=useState(true),[imagePreview,setImagePreview]=useState(null);
-  const [search,setSearch]=useState(''),[branch,setBranch]=useState(''),[level,setLevel]=useState(''),[view,setView]=useState('latest'),[refresh,setRefresh]=useState(0),[updatedAt,setUpdatedAt]=useState(null);
+  const [draft,setDraft,applied]=useQueryFilter({date:today(),q:'',readingBranch:'',level:'',view:'latest'});
+  const {date,q:search,readingBranch:branch,level,view}=draft;
+  const set=(key,value)=>setDraft(v=>({...v,[key]:value}));
+  const setDate=v=>set('date',v),setSearch=v=>set('q',v),setBranch=v=>set('readingBranch',v),setLevel=v=>set('level',v),setView=v=>set('view',v);
+  const [loaded,setD]=useState(null),[err,setErr]=useState(''),[loading,setLoading]=useState(true),[imagePreview,setImagePreview]=useState(null);
+  const [refresh,setRefresh]=useState(0),[updatedAt,setUpdatedAt]=useState(null);
   const userScope=alertUserScope(user);
-  const d=loaded?.scope===userScope&&loaded?.data?.date===date?loaded.data:null;
+  const d=loaded?.scope===userScope&&loaded?.data?.date===applied.date?loaded.data:null;
   const requestSeq=useRef(0);
   useEffect(()=>{
     const seq=++requestSeq.current;let active=true;const controller=new AbortController();setLoading(true);setErr('');
-    api.dashboard(date,{signal:controller.signal}).then(r=>{if(active&&seq===requestSeq.current){setD({scope:userScope,data:r.data});setUpdatedAt(new Date().toISOString())}})
+    api.dashboard(applied.date,{signal:controller.signal},{q:applied.q,readingBranch:applied.readingBranch,level:applied.level,view:applied.view}).then(r=>{if(active&&seq===requestSeq.current){setD({scope:userScope,data:r.data});setUpdatedAt(new Date().toISOString())}})
       .catch(e=>{if(active&&seq===requestSeq.current)setErr(e.message)})
       .finally(()=>{if(active&&seq===requestSeq.current)setLoading(false)});
     return()=>{active=false;controller.abort()};
-  },[date,refresh,userScope]);
+  },[applied,refresh,userScope]);
   useEffect(()=>{
     const refreshNow=()=>{if(!loading)setRefresh(value=>value+1)};
     window.addEventListener('shiftcare:refresh-dashboard',refreshNow);
@@ -48,13 +53,8 @@ export default function Dashboard(){
     window.addEventListener('beforeprint',beforePrint);window.addEventListener('afterprint',afterPrint);
     return()=>{window.removeEventListener('beforeprint',beforePrint);window.removeEventListener('afterprint',afterPrint);afterPrint()};
   },[]);
-  const branches=useMemo(()=>[...new Map((d?.vitalReadings||[]).map(x=>[String(x.branchId||''),x.branchName||String(x.branchId||'Chưa có cơ sở')])).entries()].sort((a,b)=>a[1].localeCompare(b[1],'vi')),[d]);
-  const displayRows=useMemo(()=>{
-    let rows=d?.vitalReadings||[];
-    if(view==='latest'){const seen=new Set();rows=rows.filter(x=>{const key=JSON.stringify([String(x.branchId||''),String(x.residentId)]);if(seen.has(key))return false;seen.add(key);return true})}
-    const text=search.trim().toLocaleLowerCase('vi');
-    return rows.filter(x=>(!branch||String(x.branchId)===branch)&&(!level||(x.vitals?.alertLevel||'NORMAL')===level)&&(!text||[x.residentName,x.residentId,x.branchName,x.areaName,x.roomName,x.bedName,x.createdByName].join(' ').toLocaleLowerCase('vi').includes(text)));
-  },[d,search,branch,level,view]);
+  const branches=useMemo(()=>(d?.readingBranches||[]).slice().sort((a,b)=>a[1].localeCompare(b[1],'vi')),[d]);
+  const displayRows=d?.vitalReadings||[];
 
   return <section className="care-dashboard">
     <header className="page-head"><div><h1>Điều hành chăm sóc</h1><p>{user.role==='ADMIN'?'Toàn hệ thống':user.branchName} • biến động tính theo thời điểm phát sinh thực tế</p></div><label className="date-filter">Ngày tổng hợp<input type="date" value={date} onChange={e=>setDate(e.target.value||today())}/></label></header>
@@ -79,7 +79,7 @@ export default function Dashboard(){
         <div className="panel"><div className="panel-title"><div><h2>Việc cần xử lý / theo dõi</h2><p>Cảnh báo chưa xử lý được giữ lại qua ngày/ca cho đến khi hoàn tất.</p></div>{can('REPORT.VIEW')&&<Link to="/reports">Báo cáo quản trị →</Link>}</div>
           <div className="alert-list">{(d?.alerts||[]).map(x=><div className={`alert-row clinical-${x.level}`} key={x.id}><Link className="alert-row-link" to={`/shifts/${x.shiftId}?focusAlert=${encodeURIComponent(x.id)}&residentId=${encodeURIComponent(x.residentId)}`}><div className={`attention-dot ${x.level}`}>{x.level==='RED'?'ĐỎ':'VÀNG'}</div><div><b>{x.residentName}</b><small>{x.areaName||'—'} • {x.roomName||'—'} • {x.bedName||'—'}</small><p>{x.latestContent}</p>{x.vitals&&<small className="dashboard-alert-vitals">{vitalText(x.vitals)}</small>}</div><div className="alert-meta"><span className={`attention-status ${x.level}`}>{attentionProgressLabel(x)}</span><small>{elapsed(x.latestAt)}</small></div></Link>{x.image&&<button type="button" className="alert-thumb-button" onClick={()=>setImagePreview({src:x.image,title:`Ảnh tổn thương da — ${x.residentName}`})}><img src={x.image} alt="Ảnh tổn thương" loading="lazy" decoding="async"/><small>Xem ảnh</small></button>}</div>)}{!d?.alerts?.length&&<div className="empty compact success-empty">✓ Không còn cảnh báo Đỏ/Vàng chưa hoàn tất.</div>}</div>
         </div>
-        <div className="panel"><h2>Tổng hợp ngày</h2><div className="bar-row"><span>Đã xử lý trong ngày</span><b>{d?.resolvedToday||0}</b></div><div className="bar-row"><span>Cần bàn giao phát sinh ngày</span><b>{d?.requiresHandover||0}</b></div><h2 className="mt">Biến động theo nhóm</h2>{Object.entries(d?.byCategory||{}).map(([k,v])=><div className="bar-row" key={k}><span>{displayLabel('category',k)}</span><b>{v}</b></div>)}{!Object.keys(d?.byCategory||{}).length&&<div className="empty compact">Chưa có ghi nhận.</div>}<h2 className="mt">Tình trạng ca theo lịch</h2>{(d?.shiftStatus||[]).map(x=><div className="bar-row" key={x.status}><span>{displayLabel('shiftStatus',x.status)}</span><b>{x.count}</b></div>)}</div>
+        <div className="panel"><h2>Tổng hợp ngày</h2><div className="bar-row"><span>Đã xử lý trong ngày</span><b>{d?.resolvedToday||0}</b></div><div className="bar-row"><span>Cần bàn giao phát sinh ngày</span><b>{d?.requiresHandover||0}</b></div><h2 className="mt">Biến động theo nhóm</h2>{Object.entries(d?.byCategory||{}).map(([k,v])=><div className="dashboard-category-bar" key={k}><div><span>{displayLabel('category',k)}</span><b>{v}</b></div><div className="category-track"><i style={{width:`${100*v/Math.max(1,...Object.values(d?.byCategory||{}))}%`}}/></div></div>)}{!Object.keys(d?.byCategory||{}).length&&<div className="empty compact">Chưa có ghi nhận.</div>}<h2 className="mt">Tình trạng ca theo lịch</h2>{(d?.shiftStatus||[]).map(x=><div className="bar-row" key={x.status}><span>{displayLabel('shiftStatus',x.status)}</span><b>{x.count}</b></div>)}</div>
       </div>
     </>}
     {imagePreview&&<div className="modal" onClick={()=>setImagePreview(null)}><div className="modal-card image-preview-modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><h2>{imagePreview.title}</h2><button className="secondary" onClick={()=>setImagePreview(null)}>Đóng</button></div><img src={imagePreview.src} alt={imagePreview.title}/></div></div>}

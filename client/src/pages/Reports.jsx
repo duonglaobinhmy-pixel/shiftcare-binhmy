@@ -1,6 +1,7 @@
 import { attentionProgressLabel } from '../utils/attention-progress.js';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import {useQueryFilter} from '../utils/use-query-filter';
 import { api } from '../services/api';
 import { newestFirst, downloadDetailCsv } from '../utils/report-export';
 import ReportTrend, {dayRows} from '../components/ReportTrend';
@@ -37,18 +38,16 @@ function riskRank(x) {
 export default function Reports() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
 
   const initial = today();
-  const [from, setFrom] = useState(searchParams.get('from') || initial);
-  const [to, setTo] = useState(searchParams.get('to') || initial);
-  const [branchId, setBranchId] = useState(searchParams.get('branchId') || user.branchId || '');
+  const [draft,setDraft,applied]=useQueryFilter({from:initial,to:initial,branchId:user.branchId||'',q:'',risk:'ALL'});
+  const {from,to,branchId,q,risk:riskFilter}=draft;
+  const set=(key,value)=>setDraft(v=>({...v,[key]:value}));
+  const setFrom=v=>set('from',v),setTo=v=>set('to',v),setBranchId=v=>set('branchId',v),setQ=v=>set('q',v),setRiskFilter=v=>set('risk',v);
   const [branches, setBranches] = useState([]);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
-  const [q, setQ] = useState('');
-  const [riskFilter, setRiskFilter] = useState('ALL');
 
   const isAdmin = user.role === 'ADMIN';
   const rangeLabel = from === to ? formatDate(from) : `${formatDate(from)} → ${formatDate(to)}`;
@@ -60,19 +59,11 @@ export default function Reports() {
   }, []);
 
   useEffect(() => {
-    const params = {};
-    if (from) params.from = from;
-    if (to) params.to = to;
-    if (branchId) params.branchId = branchId;
-    setSearchParams(params, { replace: true });
-  }, [from, to, branchId, setSearchParams]);
-
-  useEffect(() => {
     let alive = true;
     setLoading(true);
     setErr('');
 
-    api.reports(from, to, branchId)
+    api.reports(applied.from, applied.to, applied.branchId,{q:applied.q,risk:applied.risk})
       .then(r => {
         if (alive) setData(r.data || null);
       })
@@ -87,28 +78,13 @@ export default function Reports() {
       });
 
     return () => { alive = false; };
-  }, [from, to, branchId]);
+  }, [applied]);
 
   const branchSummaries = useMemo(() => data?.branchSummaries || [], [data]);
 
-  const residents = useMemo(() => {
-    const query = q.trim().toLowerCase();
-    return [...(data?.residentSummaries || [])]
-      .filter(x => {
-        if (riskFilter === 'RED' && !x.redOpen) return false;
-        if (riskFilter === 'YELLOW' && !x.yellowOpen) return false;
-        if (riskFilter === 'HANDOVER' && !x.handoverCount) return false;
-        if (riskFilter === 'TOILETING' && !x.toiletingAbnormal) return false;
-        if (!query) return true;
-        return `${x.residentName || ''} ${x.areaName || ''} ${x.roomName || ''} ${x.bedName || ''}`
-          .toLowerCase()
-          .includes(query);
-      })
-      .sort((a, b) => newestFirst({...a, occurredAt:a.lastEventAt}, {...b, occurredAt:b.lastEventAt}));
-  }, [data, q, riskFilter]);
-
+  const residents = useMemo(()=>[...(data?.residentSummaries||[])].sort((a,b)=>newestFirst({...a,occurredAt:a.lastEventAt},{...b,occurredAt:b.lastEventAt})),[data]);
   const trend=useMemo(()=>{
-    const days=dayRows(from,to).map(row=>({...row,count:0,red:0,yellow:0}));
+    const days=dayRows(applied.from,applied.to).map(row=>({...row,count:0,red:0,yellow:0}));
     const map=new Map(days.map(row=>[row.date,row]));
     for(const change of data?.details||[]){
       const date=new Date(change.occurredAt||change.createdAt);

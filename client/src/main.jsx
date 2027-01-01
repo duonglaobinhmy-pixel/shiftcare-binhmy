@@ -10,6 +10,7 @@ import Forbidden from './pages/Forbidden';
 import './styles/app.css';
 import './styles/care-record-view.css';
 import './styles/ai-responsive.css';
+import './styles/responsive-r12.css';
 
 const Residents=lazy(()=>import('./pages/Residents'));
 const Shifts=lazy(()=>import('./pages/Shifts'));
@@ -39,7 +40,7 @@ function CareEntry({children}){
 
 function CustomerLanding(){
   const {user}=useAuth();
-  return user?.role==='CSKH'?<Navigate to="/" replace/>:<OperationsReports customer/>;
+  return <OperationsReports customer/>;
 }
 
 function HomeLanding(){

@@ -1,6 +1,6 @@
 {
   "name": "bcare-chamsoc-thongminh",
-  "version": "3.0.4-demo-v10.4",
+  "version": "12.0.12",
   "private": true,
   "scripts": {
     "postinstall": "npm --prefix server install && npm --prefix client install",

@@ -66,4 +66,21 @@ try {
   assert.equal(r.status,201);assert.equal(r.body.data.attentionProgress,'MONITORING');
   assert.equal((await call('PATCH','/change-logs/'+r.body.data.id,{priority:'HIGH',intervention:''})).status,422);
  });
+ await test('R12 batch: atomic, explicit confirmation, prior shift only, retries idempotent',async()=>{
+ const nextDate=new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+ await updateStore(s=>{
+   s.shifts.push({id:'next',branchId:'b',status:'OPEN',shiftDate:nextDate,shiftType:'MORNING'});
+   s.shiftResidents.push({id:'next-roster',shiftId:'next',branchId:'b',residentId:'r'});
+   for(const id of ['batch-1','batch-2'])s.changeLogs.push({id,shiftId:'open',branchId:'b',residentId:'r',priority:'MEDIUM',category:'HEALTH',attentionLevel:'YELLOW',attentionStatus:'OPEN',content:'Fixture',intervention:'TD'});
+ });
+ const body={ids:['batch-1','batch-2'],targetShiftId:'next',note:'Đã kiểm tra và hoàn tất',confirm:true};
+ assert.equal((await call('POST','/change-logs/resolve-batch',{...body,confirm:false})).status,422);
+ assert.equal((await call('POST','/change-logs/resolve-batch',{...body,ids:['batch-1','missing']})).status,404);
+ assert.equal((await getStore()).changeLogs.find(x=>x.id==='batch-1').attentionStatus,'OPEN');
+ assert.equal((await call('POST','/change-logs/resolve-batch',body)).status,200);
+ const state=await getStore();
+ for(const id of body.ids){assert.equal(state.changeLogs.find(x=>x.id===id).resolvedInShiftId,'next');assert.equal(state.auditLogs.filter(x=>x.action==='CHANGE_RESOLVE'&&x.objectId===id).length,1)}
+ const repeat=await call('POST','/change-logs/resolve-batch',body);assert.equal(repeat.body.duplicate,true);
+ assert.equal((await call('GET','/shift-history/next')).body.data.previousShift.shift.id,'open');
+ });
 } finally {await new Promise(r=>server.close(r));await fs.rm(dir,{recursive:true,force:true});}

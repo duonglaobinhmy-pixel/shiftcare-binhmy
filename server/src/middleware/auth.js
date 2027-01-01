@@ -22,7 +22,9 @@ export function signUser(user) {
   return jwt.sign(safeIdentity(user), SECRET, { expiresIn: '12h' });
 }
 
+const authenticated=Symbol('authenticatedRequest');
 export async function authenticate(req, res, next) {
+  if(req[authenticated])return next();
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   if (!token) return res.status(401).json({ success: false, message: 'Chưa đăng nhập' });
@@ -34,6 +36,7 @@ export async function authenticate(req, res, next) {
     if (!current) return res.status(401).json({ success: false, message: 'Tài khoản đã bị khóa hoặc không còn tồn tại' });
     if (current.role !== 'ADMIN' && !current.branchId) return res.status(403).json({ success: false, message: 'Tài khoản chưa được gán cơ sở.' });
     req.user = { ...decoded, ...safeIdentity(current) };
+    req[authenticated]=true;
     next();
   } catch (error) {
     if (!['JsonWebTokenError', 'TokenExpiredError', 'NotBeforeError'].includes(error.name)) return next(error);
