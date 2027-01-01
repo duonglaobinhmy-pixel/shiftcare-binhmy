@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticate, allowPermission } from '../middleware/auth.js';
 import {
   answerAI,
+  rewriteFamilyDraft,
   cleanTranscriptAI,
   transcribeAudioAI,
   getAIStatus,
@@ -177,6 +178,23 @@ router.get('/report', async (req, res) => {
           : undefined
     });
   }
+});
+
+const familyRewrites=new Set();
+router.post('/family-rewrite',allowPermission('CSKH.VIEW'),async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const value=typeof req.body?.text==='string'?req.body.text.trim():'';
+  if(!value||value.length>4000)return res.status(400).json({success:false,message:'Bản nháp phải từ 1 đến 4000 ký tự.'});
+  if(req.body?.authorized!==true)return res.status(400).json({success:false,message:'Cần xác nhận nội dung được phép gửi AI.'});
+  const actor=String(req.user.sub||req.user.id);
+  if(familyRewrites.has(actor))return res.status(409).json({success:false,message:'Đang chỉnh nội dung, vui lòng chờ.'});
+  familyRewrites.add(actor);
+  try{
+    const data=await rewriteFamilyDraft(value);
+    await safeAudit(req.user,'AI_FAMILY_REWRITE','ai_family',null,{mode:data.mode,textLength:value.length});
+    return res.json({success:true,data});
+  }catch(e){return res.status(e.status===403?403:503).json({success:false,message:e.message})}
+  finally{familyRewrites.delete(actor)}
 });
 
 router.post('/clean-transcript', allowPermission('CARE.CREATE','CARE.UPDATE'), async (req, res) => {

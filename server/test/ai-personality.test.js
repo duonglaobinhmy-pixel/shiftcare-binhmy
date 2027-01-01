@@ -134,6 +134,18 @@ test('settings persistence and end-to-end service behavior with mocked data/prov
     assert.match(fallback.aside,/Hỏi hoài/);
     assert.equal(fallback.answer,base.answer);
     providerFailure=false;
+    assert.equal(settings.settingsView().values.AI_FAMILY_REWRITE_ENABLED,'false');
+    await assert.rejects(service.rewriteFamilyDraft('Ghi nhận: đang theo dõi.'),/chưa bật/);
+    settings.updateSettings({AI_FAMILY_REWRITE_ENABLED:'true',AI_FAMILY_GUIDANCE:'Kính trọng, đúng dữ kiện',AI_FAMILY_EXAMPLE:'Ví dụ giả lập'});
+    const rewritten=await service.rewriteFamilyDraft('Ghi nhận: đang theo dõi.');
+    assert.equal(rewritten.mode,'gemini');
+    assert.match(providerBody.systemInstruction.parts[0].text,/Giữ nguyên mọi dữ kiện/);
+    assert.match(providerBody.contents[0].parts[0].text,/Kính trọng, đúng dữ kiện/);
+    assert.match(providerBody.contents[0].parts[0].text,/đang theo dõi/);
+    assert(!JSON.stringify(providerBody).includes('Test resident'));
+    providerFailure=true;
+    await assert.rejects(service.rewriteFamilyDraft('Ghi nhận: đang theo dõi.'),/Bản nháp gốc/);
+    providerFailure=false;
     const transcript=await service.cleanTranscriptAI('test 120');
     assert.equal(transcript.cleaned,'Test 120.');
     assert.equal(transcript.aside,undefined);

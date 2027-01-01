@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 console.log('[BOOT 1] app.js loaded');
 
 const app = express();
-const RELEASE = 'shiftcare-v12-care-workflow-r12';
+const RELEASE = 'shiftcare-v12-care-workflow-r13';
 let bootState = 'STARTING';
 let settingsMounted = false;
 

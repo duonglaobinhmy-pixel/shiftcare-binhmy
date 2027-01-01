@@ -263,9 +263,9 @@ export async function getReportBundleFast(user,{from,to,branchId='',residentId='
   };
 }
 
-export async function getDashboardBundleFast(user,date){
+export async function getDashboardBundleFast(user,date,requestedBranch=''){
   if(!await ready())return null;
-  const branch=user.role==='ADMIN'?'':String(user.branchId||'');
+  const branch=user.role==='ADMIN'?String(requestedBranch||''):String(user.branchId||'');
   // Admission is enforced by authenticate; fail closed even when called internally.
   if(user.role!=='ADMIN'&&!branch)throw Object.assign(new Error('Tài khoản chưa có phạm vi cơ sở.'),{status:403});
   const db=getPool(),params=branch?[date,branch]:[date],alertParams=branch?[branch]:[];
@@ -277,18 +277,19 @@ export async function getDashboardBundleFast(user,date){
   const vitals='v.pulse,v.temperature,v.bp_sys,v.bp_dia,v.spo2,v.respiratory_rate,v.concern,v.alert_level,v.alerts,v.urgent,v.blood_glucose,v.insulin_dose_units';
   const dayWhere=`c.deleted=FALSE AND c.occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
     AND c.occurred_at < ((($1::date+1)::timestamp) AT TIME ZONE 'Asia/Ho_Chi_Minh')${careScope}`;
-  const [sr,rr,hr,cr,or]=await Promise.all([
+  const [sr,rr,hr,cr,or,resolved]=await Promise.all([
     db.query(`SELECT s.id,s.shift_date,s.status,s.branch_id FROM shifts s WHERE s.shift_date=$1::date${shiftScope}`,params),
-    db.query(`SELECT r.shift_id,r.bcare_resident_id,r.branch_id FROM shift_residents r JOIN shifts s ON s.id=r.shift_id WHERE s.shift_date=$1::date${shiftScope}`,params),
+    db.query(`SELECT r.shift_id,r.bcare_resident_id,r.branch_id,r.branch_name_snapshot,r.area_id_snapshot,r.area_name_snapshot,r.room_name_snapshot,r.bed_name_snapshot FROM shift_residents r JOIN shifts s ON s.id=r.shift_id WHERE s.shift_date=$1::date${shiftScope}`,params),
     db.query(`SELECT h.id,h.shift_id,h.confirmed_at,h.received_at FROM handovers h JOIN shifts s ON s.id=h.shift_id WHERE s.shift_date=$1::date${shiftScope}`,params),
     db.query(`SELECT c.*,(SELECT array_agg(category_code ORDER BY category_code) FROM care_record_categories WHERE care_record_id=c.id) AS category_codes,${vitals} FROM care_records c LEFT JOIN care_record_vitals v ON v.care_record_id=c.id WHERE ${dayWhere} ORDER BY c.occurred_at DESC`,params),
-    db.query(`SELECT DISTINCT ON (c.branch_id,c.bcare_resident_id) c.*,${vitals} FROM care_records c LEFT JOIN care_record_vitals v ON v.care_record_id=c.id WHERE c.deleted=FALSE AND c.attention_level IN ('RED','YELLOW') AND COALESCE(c.attention_status,'OPEN')<>'RESOLVED'${outstandingScope} ORDER BY c.branch_id,c.bcare_resident_id,CASE c.attention_level WHEN 'RED' THEN 0 ELSE 1 END,c.occurred_at DESC`,alertParams)
+    db.query(`SELECT c.*,(SELECT array_agg(category_code ORDER BY category_code) FROM care_record_categories WHERE care_record_id=c.id) AS category_codes,${vitals} FROM care_records c LEFT JOIN care_record_vitals v ON v.care_record_id=c.id WHERE c.deleted=FALSE AND c.attention_level IN ('RED','YELLOW') AND COALESCE(c.attention_status,'OPEN')<>'RESOLVED'${outstandingScope} ORDER BY c.branch_id,c.bcare_resident_id,CASE c.attention_level WHEN 'RED' THEN 0 ELSE 1 END,c.occurred_at DESC`,alertParams),
+    db.query(`SELECT c.* FROM care_records c WHERE c.deleted=FALSE AND c.attention_resolved_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AND c.attention_resolved_at < ((($1::date+1)::timestamp) AT TIME ZONE 'Asia/Ho_Chi_Minh')${careScope}`,params)
   ]);
   return {
     shifts:sr.rows.map(x=>({id:x.id,shiftDate:dateOnly(x.shift_date),status:x.status,branchId:x.branch_id})),
-    residents:rr.rows.map(x=>({shiftId:x.shift_id,residentId:x.bcare_resident_id,branchId:x.branch_id})),
+    residents:rr.rows.map(x=>({shiftId:x.shift_id,residentId:x.bcare_resident_id,branchId:x.branch_id,branchName:x.branch_name_snapshot,areaId:x.area_id_snapshot,areaName:x.area_name_snapshot,roomName:x.room_name_snapshot,bedName:x.bed_name_snapshot})),
     handovers:hr.rows.map(x=>({id:x.id,shiftId:x.shift_id,confirmedAt:iso(x.confirmed_at),receivedAt:iso(x.received_at)})),
-    changes:cr.rows.map(mapCareRow),toilets:[],outstanding:or.rows.map(mapCareRow)
+    changes:cr.rows.map(mapCareRow),toilets:[],outstanding:or.rows.map(mapCareRow),resolved:resolved.rows.map(mapCareRow)
   };
 }
 

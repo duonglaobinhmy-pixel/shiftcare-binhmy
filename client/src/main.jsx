@@ -11,6 +11,7 @@ import './styles/app.css';
 import './styles/care-record-view.css';
 import './styles/ai-responsive.css';
 import './styles/responsive-r12.css';
+import './styles/care-focus-r13.css';
 
 const Residents=lazy(()=>import('./pages/Residents'));
 const Shifts=lazy(()=>import('./pages/Shifts'));
@@ -19,7 +20,7 @@ const ShiftEntryPicker=lazy(()=>import('./pages/ShiftEntryPicker'));
 const ShiftCurrent=lazy(()=>import('./pages/ShiftCurrent'));
 const ShiftRecords=lazy(()=>import('./pages/ShiftRecords'));
 const Reports=lazy(()=>import('./pages/Reports'));
-const OperationsReports=lazy(()=>import('./pages/OperationsReports'));
+const CustomerFocus=lazy(()=>import('./pages/CustomerFocus'));
 const ShiftHistory=lazy(()=>import('./pages/ShiftHistory'));
 const StaffReports=lazy(()=>import('./pages/StaffReports'));
 const StaffReportDay=lazy(()=>import('./pages/StaffReportDay'));
@@ -38,10 +39,7 @@ function CareEntry({children}){
   return user?.role==='CSKH'?<Navigate to="/403" replace/>:children;
 }
 
-function CustomerLanding(){
-  const {user}=useAuth();
-  return <OperationsReports customer/>;
-}
+function CustomerLanding(){return <CustomerFocus/>;}
 
 function HomeLanding(){
   const {can}=useAuth();

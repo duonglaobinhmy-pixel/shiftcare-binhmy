@@ -1,0 +1,34 @@
+.customer-focus{max-width:1500px;margin:0 auto;padding:0;width:100%;min-width:0}
+.customer-focus .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.focus-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;align-items:end}
+.focus-filters label{display:flex;flex-direction:column;gap:5px;min-width:0;font-weight:650;font-size:.9rem}
+.focus-filters input,.focus-filters select{min-width:0;width:100%;min-height:43px}
+.focus-day-summary{display:flex;align-items:center;flex-wrap:wrap;gap:12px;font-size:.9rem}.focus-day-summary b{font-size:1rem;color:#214b3c}
+.focus-area-link{display:inline;color:#14634b;background:none;border:0;text-decoration:underline;padding:0;text-align:left;white-space:normal}
+.focus-resident-list{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+.focus-resident-card{border:1px solid #d9e5de;border-left:4px solid #689b88;border-radius:10px;padding:14px;min-width:0;display:flex;flex-direction:column;gap:7px;background:#fff}
+.focus-resident-card.priority-RED{border-left-color:#b83a37;background:#fffafa}.focus-resident-card.priority-YELLOW_PENDING{border-left-color:#cc9515;background:#fffcf1}.focus-resident-card.priority-MONITORING{border-left-color:#cdaa36;background:#fffdf4}
+.focus-card-heading{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}.focus-card-heading h3{margin:0;font-size:1rem}.focus-card-heading small,.focus-card-meta{font-size:.78rem;color:#63766c}
+.focus-card-meta{display:flex;gap:6px 12px;flex-wrap:wrap}.focus-resident-card p{margin:0;line-height:1.45;overflow-wrap:anywhere}.focus-resident-card .actions{margin-top:auto;padding-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.focus-priority{padding:5px 8px;border-radius:6px;font-weight:700;font-size:.75rem;background:#e4f2ea;color:#28664f}.focus-priority.priority-RED{background:#f8d8d6;color:#a22b2b}.focus-priority.priority-YELLOW_PENDING,.focus-priority.priority-MONITORING{background:#f8edb8;color:#755809}
+.focus-message{max-width:640px;width:min(94vw,640px);max-height:88vh;overflow:auto}.focus-message textarea{width:100%;min-height:180px;resize:vertical;box-sizing:border-box}
+@media(max-width:600px){.focus-resident-list{grid-template-columns:minmax(0,1fr)}.focus-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.focus-filters .actions{grid-column:1/-1}.customer-focus .panel{padding:12px}.focus-day-summary{gap:8px}}
+/* Single-column worklist and responsive detail drawer; no body overflow. */
+.focus-resident-list{grid-template-columns:minmax(0,1fr)}
+.focus-resident-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+.focus-card-open{width:100%;display:flex;gap:12px;align-items:flex-start;text-align:left;background:transparent;color:inherit;border:0;padding:0;white-space:normal;min-width:0;font-weight:400}
+.focus-card-open:hover{background:transparent;color:inherit}
+.focus-card-main{flex:1;min-width:0;display:grid;gap:5px}.focus-card-main>small{color:#63766c;font-size:.8rem}.focus-card-heading{justify-content:flex-start;align-items:center}
+.focus-card-actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.focus-drawer-overlay{position:fixed;inset:0;z-index:1500;background:rgba(16,46,37,.43);display:flex;justify-content:flex-end}
+.focus-drawer{width:min(100%,580px);height:100%;max-width:100%;background:white;color:#233d33;display:flex;flex-direction:column;box-shadow:-8px 0 30px #0b251e25;min-width:0}
+.focus-drawer-head,.focus-drawer-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:18px;border-bottom:1px solid #e2e9e5;flex-shrink:0}
+.focus-drawer-head h2,.focus-person h2,.focus-draft h3{margin:0}.focus-drawer-head small{color:#64746d}
+.focus-drawer-body{overflow-y:auto;overscroll-behavior:contain;flex:1;min-height:0;padding:18px;display:flex;flex-direction:column;gap:14px}
+.focus-person{background:#eaf3ee;padding:15px;border-radius:12px;display:flex;gap:12px;align-items:center;min-width:0}.focus-person>div{min-width:0}.focus-person p{margin:5px 0 9px;overflow-wrap:anywhere}
+.focus-record-select{display:grid;gap:6px}.focus-record-select select{width:100%;min-width:0}
+.focus-record-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}.focus-record-meta dt{color:#64746d;font-size:.82rem}.focus-record-meta dd{margin:4px 0 0;font-weight:650;overflow-wrap:anywhere}
+.focus-record-block,.focus-draft{border:1px solid #e1eae5;border-radius:10px;background:#f6f9f7;padding:13px;overflow-wrap:anywhere}.focus-record-block b{color:#245f49}.focus-record-block p{white-space:pre-wrap;margin:7px 0 0}.focus-draft{background:#fff}
+.focus-draft textarea{display:block;width:100%;box-sizing:border-box;min-height:168px;resize:vertical;font:inherit;line-height:1.5}.focus-ai-consent{display:flex;align-items:flex-start;gap:9px;font-size:.83rem;padding:10px 0}.focus-ai-consent input{width:20px;height:20px;flex:none;margin:0}.focus-draft .actions{display:flex;gap:7px;flex-wrap:wrap}.focus-drawer-footer{border-top:1px solid #e2e9e5;border-bottom:0;justify-content:flex-end;flex-wrap:wrap;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+@media(max-width:800px){.focus-resident-card{grid-template-columns:minmax(0,1fr)}.focus-card-actions{justify-content:flex-end}.focus-card-open .sc-resident-avatar{flex-shrink:0}}
+@media(max-width:520px){.focus-drawer-head,.focus-drawer-body,.focus-drawer-footer{padding:12px}.focus-card-open{gap:8px}.focus-card-open .sc-resident-avatar{width:48px;height:48px}.focus-card-actions button{flex:1}.focus-drawer-footer{justify-content:stretch}.focus-drawer-footer>*{flex:1;text-align:center}.focus-drawer-footer a{flex-basis:100%}}

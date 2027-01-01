@@ -1,0 +1,25 @@
+.focus-section-label{font-size:1.05rem;margin:18px 0 8px;color:#254b3f}
+.focus-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:8px 0 12px}
+.focus-kpis .stat{text-align:left;min-width:0;padding:14px;border:1px solid #d8e3df;background:#fff;color:inherit;white-space:normal}
+.focus-kpis .stat b{font-size:1.7rem;display:block}
+.focus-kpis .stat span{display:block;font-size:.9rem;line-height:1.3;font-weight:500}
+.focus-kpis .danger-stat{background:#fff1f0;border-color:#eac1bd;color:#a92927}
+.focus-kpis .warning-stat{background:#fff8e6;border-color:#ecd78d;color:#8a6200}
+.focus-kpis .monitoring-stat{background:#fffbdc;border-color:#e4d295;color:#635019}
+.focus-note{color:#64766e;font-size:.9rem;line-height:1.45;margin:8px 0 14px}
+.focus-table-wrap{max-width:100%;overflow-x:auto}
+.focus-table{border-collapse:collapse;width:100%;min-width:480px;table-layout:auto}
+.focus-table th,.focus-table td{padding:9px 8px;border-bottom:1px solid #e3eae6;text-align:right;vertical-align:middle;white-space:normal}
+.focus-table th:first-child,.focus-table td:first-child{text-align:left;min-width:105px;word-break:normal}
+.focus-table th{font-size:.76rem;color:#546b60;background:#f4f8f5}
+.focus-table td{font-size:.86rem}
+.focus-table td small{display:block;font-size:.75rem;color:#607469}
+.focus-red{color:#b32924;font-weight:700}.focus-yellow{color:#987006;font-weight:700}
+.focus-mini-track{width:100%;height:5px;background:#e7efea;border-radius:8px;margin-top:4px;overflow:hidden;min-width:26px}.focus-mini-track i{height:100%;display:block;background:#258467;border-radius:8px}
+.focus-pagination{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.focus-pagination span{flex:1;min-width:90px;font-size:.87rem;color:#60746a}
+.focus-pagination button{min-height:40px}
+.care-dashboard .dashboard-grid{align-items:start}
+.focus-stats{margin-top:0}
+@media(max-width:900px){.focus-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.focus-table th,.focus-table td{padding:8px 6px}.focus-kpis .stat{padding:12px}.care-dashboard .dashboard-grid{grid-template-columns:minmax(0,1fr)!important}}
+@media print{.care-dashboard .focus-kpis,.care-dashboard .focus-note,.care-dashboard .focus-section-label{display:none!important}}

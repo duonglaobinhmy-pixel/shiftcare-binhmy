@@ -1,3 +1,5 @@
+import {buildCustomerFocus,vnDay} from '../services/care-focus.service.js';
+import {getDashboardBundleFast} from '../services/fast-query.service.js';
 import { Router } from 'express';
 import { randomUUID, createHash } from 'node:crypto';
 import { authenticate } from '../middleware/auth.js';
@@ -54,6 +56,31 @@ async function reportFor(req){
 }
 route('get','/reporting/overview',async(req,res)=>ok(res,await reportFor(req)));
 route('get','/cskh/daily',async(req,res)=>ok(res,await reportFor(req)));
+// Focused customer-service worklist reads the live care records, never archived
+// Operations tasks. 'Current outstanding' is independent of the chosen date.
+route('get','/cskh/focus',async(req,res)=>{
+  D.requirePermission(req.user,'CSKH.VIEW');
+  const date=D.dateOnly(req.query.date||D.dayVN(D.nowISO()));
+  const requested=String(req.query.branchId||'');
+  if(requested&&req.user.role!=='ADMIN'&&!D.grants(req.user).some(g=>String(g.branchId)===requested))D.fail('Cơ sở ngoài phạm vi được cấp.',403);
+  const visible=r=>D.visible(req.user,r)&&(!requested||String(r.branchId)===requested);
+  const fast=await getDashboardBundleFast(req.user,date,requested);
+  let dayRows,openRecords,resolvedRecords,roster;
+  if(fast){
+    dayRows=fast.changes.filter(visible);openRecords=fast.outstanding.filter(visible);
+    resolvedRecords=fast.resolved.filter(visible);roster=fast.residents.filter(visible);
+  }else{
+    const store=await getStore(),changes=(store.changeLogs||[]).filter(r=>!r.deleted&&visible(r));
+    const shiftIds=new Set((store.shifts||[]).filter(s=>!s.deleted&&s.shiftDate===date).map(s=>s.id));
+    dayRows=changes.filter(r=>vnDay(r.occurredAt||r.createdAt)===date);openRecords=changes;resolvedRecords=changes;
+    roster=(store.shiftResidents||[]).filter(r=>shiftIds.has(r.shiftId)&&visible(r));
+  }
+  const known=allowedBranches(req.user);
+  const actual=[...dayRows,...openRecords,...roster].filter(r=>r.branchId).map(r=>({id:String(r.branchId),name:r.branchName||String(r.branchId)}));
+  const branches=[...new Map([...actual,...known].map(b=>[b.id,b])).values()];
+  ok(res,{...buildCustomerFocus({date,dayRows,openRecords,resolvedRecords,roster,branches,query:req.query}),aiRewriteEnabled:process.env.AI_ENABLED!=='false'&&process.env.AI_FAMILY_REWRITE_ENABLED==='true'&&Boolean(process.env.GEMINI_API_KEY)});
+});
+
 route('get','/reporting/export',async(req,res)=>{D.requirePermission(req.user,'REPORT.EXPORT');const data=await reportFor(req);if(req.query.expectedFingerprint&&req.query.expectedFingerprint!==data.fingerprint)D.fail('Dữ liệu đã thay đổi. Tải lại báo cáo trước khi xuất.',409);if(data.pagination.rowCount>200)D.fail('Hơn 200 nhóm; thu hẹp bộ lọc hoặc dùng xuất theo từng trang.',413);data.rows=data.rows;res.set('Content-Type','text/csv; charset=utf-8');res.set('Content-Disposition','attachment; filename="ShiftCare-report.csv"');res.send(csvReport(data))});
 route('get','/cskh/residents/:id/timeline',async(req,res)=>{
   D.requirePermission(req.user,'CSKH.VIEW');const branchId=branch(req),s=await readOperations(branchId),legacy=legacyReportState(await getStore(),branchId);const r=s.residents.find(r=>r.id===req.params.id)||legacy.residents.find(r=>r.id===req.params.id&&D.visible(req.user,r));if(!r)D.fail('Chưa có NCT trong danh sách ca.',404);D.assertVisible(req.user,r);

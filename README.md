@@ -1,4 +1,4 @@
-# ShiftCare Bình Mỹ — V12 R12 (12.0.12)
+# ShiftCare Bình Mỹ — V12 R13 (12.0.13)
 Bản nâng cấp source ngày 01/01/2027. React/Vite + Node.js/Express + PostgreSQL.
 
 ## Triển khai trên máy hiện hữu
@@ -8,10 +8,19 @@ Bản nâng cấp source ngày 01/01/2027. React/Vite + Node.js/Express + Postgr
 3. Tại máy chủ:
    ```bash
    cd /opt/shiftcare
-   bash deploy/deploy-r12-care-workflow.sh
+   bash deploy/deploy-r13-care-workflow.sh
    ```
-   Script chạy các test độc lập, đọc schema PostgreSQL, build frontend vào staging, restart shiftcare.service, kiểm tra health release R12, rồi publish frontend. Nếu schema không đúng hoặc build lỗi, dừng. Không chạy migration mới, không tự khôi phục bảng archive. Dữ liệu thật không được đổi bởi script.
+   Script chạy các test độc lập, đọc schema PostgreSQL, build frontend vào staging, restart shiftcare.service, kiểm tra health release R13, rồi publish frontend. Nếu schema không đúng hoặc build lỗi, dừng. Không chạy migration mới, không tự khôi phục bảng archive. Dữ liệu thật không được đổi bởi script.
 4. Sau khi thành công, reload Safari/iPad và kiểm tra ca đang trực, tài khoản CSKH, danh sách nhân sự.
+
+## V12 R13 — Dashboard và CSKH
+- Dashboard phân biệt phát sinh ngày chọn, xác nhận xử lý trong ngày theo thời điểm thực tế, và cảnh báo còn mở từ bất kỳ ngày/ca nào. Ví dụ 11 NCT tồn ngày trước, 0 phát sinh hôm nay: 11 đang theo dõi, 0 phát sinh, không phải mất dữ liệu. Không coi “đang theo dõi” là “đã xử lý”.
+- Bảng biến động theo nhóm có lượt phát sinh ngày, số NCT ưu tiên đỏ, vàng cần xử lý, đang theo dõi; biểu đồ cột thu nhỏ. NCT có nhiều nhóm có thể xuất hiện ở nhiều nhóm nhưng tổng toàn hệ thống đếm một lần theo cơ sở + NCT.
+- Danh sách việc cần xử lý theo 5 NCT/trang (server chọn trang); CSKH 10 NCT/trang. Bộ lọc tự cập nhật URL, debounce, hủy request cũ. CSKH lấy dữ liệu chăm sóc hiện hành, không phụ thuộc bảng Operations đã archive.
+- CSKH xếp theo đỏ → vàng cần xử lý → đang theo dõi → ghi nhận ngày chọn; lọc khu/tầng theo ghi nhận ưu tiên; danh sách có ảnh, tên, vị trí, nội dung. Panel chi tiết mở ghi nhận gốc, chọn các ghi nhận còn mở/ngày đã chọn cùng phạm vi, lịch sử NCT và tin nhắn nháp có thể sửa/sao chép. Nút Sao chép nhanh dùng bản nháp ghi nhận ưu tiên; không gửi tin và không đánh dấu đã liên hệ.
+- **Settings → AI · CSKH**: quyền Admin, cấu hình bật/tắt, quy tắc văn phong và ví dụ giả lập. Đây là prompt cấu hình, không fine-tune mô hình. Tính năng AI tắt mặc định. Cần Gemini key đã cấu hình và đơn vị cho phép gửi thông tin; người dùng xác nhận mỗi lần, nên bỏ mọi thông tin định danh không cần thiết. AI chỉ nhận bản nháp và hướng dẫn, không tự truy vấn NCT, không cập nhật hồ sơ. Có hoàn tác, không retry nhiều model, lỗi giữ nguyên nháp. Đầu ra AI có thể diễn đạt sai, phải đối chiếu trước khi liên hệ gia đình.
+- Không thêm migration. Không sửa/xóa dữ liệu chăm sóc trong khi cập nhật. API cũ /cskh/daily vẫn tồn tại để tương thích; giao diện mới dùng /api/cskh/focus.
+- Kiểm tra production: đăng nhập Admin/CSKH đúng phạm vi, chọn ngày không phát sinh nhưng còn cảnh báo, lọc khu, phân trang 5/10, mở chi tiết, sao chép, kiểm tra AI bật/tắt và lỗi provider. Kiểm tra iPad dọc, ngang và split view. Các test HTTP, build Vite và schema PostgreSQL phải chạy trên máy đã cài dependencies, script deploy tự kiểm tra trước khi publish.
 
 ## Các thay đổi R12
 - Responsive: bảng lớn cuộn ngang trong container, danh sách NCT dùng thẻ ở <=1024px, ca trực và các nút xuống hàng tự nhiên, menu mobile một nút; không ép chữ từng ký tự.

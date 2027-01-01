@@ -1,3 +1,4 @@
+import {buildCareFocus,pageItems,residentKey,normalizeCare} from '../services/care-focus.service.js';
 import { deriveAttentionLevel, withAttentionProgress, hasInitialAction, normalizeCareText } from '../utils/attention-progress.js';
 import { carryForward, isEarlierShift, isPending } from '../services/carry-forward.service.js';
 import { shiftPageOptions, paginateShiftRows } from '../services/shift-pagination.service.js';
@@ -64,7 +65,7 @@ function isAttentionChange(x){return attentionLevel(x)!==null}
 function prioritizeOutstanding(changes){
   const selected=new Map();
   for(const raw of changes){
-    const x=withAttention(raw);
+    const x=normalizeCare(raw);
     if(!x.attentionLevel||x.attentionStatus!=='OPEN')continue;
     const key=`${x.branchId}:${x.residentId}`,previous=selected.get(key);
     if(!previous|| (x.attentionLevel==='RED'&&previous.attentionLevel!=='RED') || (x.attentionLevel===previous.attentionLevel&&String(x.occurredAt||x.createdAt)>String(previous.occurredAt||previous.createdAt)))selected.set(key,x);
@@ -297,19 +298,21 @@ router.get('/dashboard/alert-counts',allowPermission('DASHBOARD.VIEW'),async(req
 });
 
 router.get('/dashboard',allowPermission('DASHBOARD.VIEW'),async(req,res)=>{
-  const date=String(req.query.date||todayVN());
+  const date=normalizeDateOnly(req.query.date||todayVN());
   const fast=await getDashboardBundleFast(req.user,date);
   const s=fast?{shifts:fast.shifts,shiftResidents:fast.residents,changeLogs:fast.changes,handovers:fast.handovers||[],toiletingLogs:fast.toilets}:await getStore();
   const shifts=s.shifts.filter(x=>String(x.shiftDate)===date&&visibleByScope(req.user,x));
   const ids=new Set(shifts.map(x=>x.id));
   const residents=s.shiftResidents.filter(x=>ids.has(x.shiftId)&&visibleByScope(req.user,x));
-  const changes=(fast?s.changeLogs:s.changeLogs.filter(x=>!x.deleted&&visibleByScope(req.user,x)&&dateVN(x.occurredAt||x.createdAt)===date)).map(withAttention);
+  const changes=(fast?s.changeLogs:s.changeLogs.filter(x=>!x.deleted&&visibleByScope(req.user,x)&&dateVN(x.occurredAt||x.createdAt)===date)).map(normalizeCare);
   const handovers=(s.handovers||[]).filter(x=>ids.has(x.shiftId));
-  const allVisibleChanges=fast?fast.outstanding.map(withAttention):s.changeLogs.filter(x=>!x.deleted&&visibleByScope(req.user,x)).map(withAttention);
-  const outstanding=prioritizeOutstanding(allVisibleChanges);
+  const allVisibleChanges=fast?fast.outstanding:s.changeLogs.filter(x=>!x.deleted&&visibleByScope(req.user,x));
+  const focus=buildCareFocus({date,dayRows:changes,openRecords:allVisibleChanges,resolvedRecords:fast?fast.resolved:allVisibleChanges});
+  const outstanding=focus.alerts;
+  const alertPage=pageItems(outstanding,req.query.alertPage,5);
   const byCategory=changes.reduce((a,x)=>{for(const code of new Set(x.categoryCodes?.length?x.categoryCodes:[x.category]))a[code]=(a[code]||0)+1;return a},{});
   const shiftStatus=Object.entries(shifts.reduce((a,x)=>(a[x.status]=(a[x.status]||0)+1,a),{})).map(([status,count])=>({status,count}));
-  const alerts=outstanding.slice(0,50).map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,shiftId:x.shiftId,areaName:x.areaName||'',roomName:x.roomName||'',bedName:x.bedName||'',image:x.image||x.woundImages?.[0]?.dataUrl||'',level:x.attentionLevel,attentionLevel:x.attentionLevel,attentionStatus:x.attentionStatus,attentionProgress:x.attentionProgress,intervention:x.intervention,latestContent:x.content,latestAt:x.occurredAt||x.createdAt,vitals:x.vitals||null,branchName:x.branchName||'',requiresHandover:x.requiresHandover}));
+  const alerts=alertPage.items.map(x=>({id:x.id,residentId:x.residentId,residentName:x.residentName,shiftId:x.shiftId,areaName:x.areaName||'',roomName:x.roomName||'',bedName:x.bedName||'',image:x.image||x.woundImages?.[0]?.dataUrl||'',level:x.attentionLevel,attentionLevel:x.attentionLevel,attentionStatus:x.attentionStatus,attentionProgress:x.attentionProgress,intervention:x.intervention,latestContent:x.content,latestAt:x.occurredAt||x.createdAt,vitals:x.vitals||null,branchName:x.branchName||'',requiresHandover:x.requiresHandover}));
   // Only actual values count as measurements; empty vital objects are excluded.
   const vitalFields=['pulse','temperature','bpSys','bpDia','spo2','respiratoryRate','bloodGlucose','insulinDoseUnits'];
   const vitalReadings=changes.filter(x=>vitalFields.some(field=>x.vitals?.[field]!=null&&x.vitals[field]!==''))
@@ -328,8 +331,7 @@ router.get('/dashboard',allowPermission('DASHBOARD.VIEW'),async(req,res)=>{
   const readingBranches=[...new Map(vitalReadings.map(x=>[String(x.branchId||''),x.branchName||String(x.branchId||'Chưa có cơ sở')])).entries()];
   const q=String(req.query.q||'').trim().toLocaleLowerCase('vi').slice(0,200),readingBranch=String(req.query.readingBranch||''),level=String(req.query.level||'');
   const readingRows=(req.query.view==='latest'?[...latestByResident.values()]:vitalReadings).filter(x=>(!readingBranch||String(x.branchId)===readingBranch)&&(!level||(x.vitals?.alertLevel||'NORMAL')===level)&&(!q||[x.residentName,x.residentId,x.branchName,x.areaName,x.roomName,x.bedName,x.createdByName].join(' ').toLocaleLowerCase('vi').includes(q)));
-  const activityResidents=new Set(changes.map(x=>x.residentId).filter(Boolean));
-  res.json({success:true,data:{date,todayShifts:shifts.length,uniqueResidents:new Set([...residents.map(x=>x.residentId),...activityResidents]).size,changeLogs:changes.length,openRed:outstanding.filter(x=>x.attentionLevel==='RED').length,openYellow:outstanding.filter(x=>x.attentionLevel==='YELLOW').length,resolvedToday:changes.filter(x=>x.attentionLevel&&x.attentionStatus==='RESOLVED').length,requiresHandover:changes.filter(x=>x.requiresHandover).length,pendingReceive:handovers.filter(x=>x.confirmedAt&&!x.receivedAt).length,byCategory,shiftStatus,alerts,vitalSummary,readingBranches,vitalReadings:readingRows}});
+  res.json({success:true,data:{date,todayShifts:shifts.length,uniqueResidents:new Set([...residents,...changes].filter(x=>x.residentId).map(residentKey)).size,changeLogs:changes.length,openRed:outstanding.filter(x=>x.attentionLevel==='RED').length,openYellow:outstanding.filter(x=>x.attentionLevel==='YELLOW').length,resolvedToday:focus.summary.resolvedInDay,careFocus:focus.summary,categorySummary:focus.categories,alertPagination:{page:alertPage.page,pages:alertPage.pages,total:alertPage.total,limit:alertPage.limit},requiresHandover:changes.filter(x=>x.requiresHandover).length,pendingReceive:handovers.filter(x=>x.confirmedAt&&!x.receivedAt).length,byCategory,shiftStatus,alerts,vitalSummary,readingBranches,vitalReadings:readingRows}});
 });
 router.get('/shifts/:id/glucose-schedule',allowPermission('SHIFT.VIEW'),async(req,res)=>{
   const store=await getStore(),shift=store.shifts.find(x=>x.id===req.params.id);

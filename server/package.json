@@ -1,6 +1,6 @@
 {
   "name": "shiftcare-server-demo-rbac",
-  "version": "12.0.12",
+  "version": "12.0.13",
   "type": "module",
   "scripts": {
     "dev": "node src/app.js",
