@@ -5,19 +5,19 @@ import { shiftPageOptions, paginateShiftRows } from '../services/shift-paginatio
 import { Router } from 'express';
 import { validateCareText } from '../utils/care-text-validation.js';
 import {careUnlocked,shiftWorkAccess} from '../services/shift-work-access.service.js';
-import { staffCalendarReport, staffDayReport } from '../services/staff-report.service.js';
+import { staffCalendarReport, staffDayReport, staffRosterMonth } from '../services/staff-report.service.js';
 import { v4 as uuid } from 'uuid';
 import { authenticate, allowRoles, allowPermission } from '../middleware/auth.js';
 import { getStore, updateStore, getUsers } from '../services/store.service.js';
 import { getResidents } from '../services/bcare.service.js';
 import { listRosterSyncOptions,refreshRoster,startRosterBatch,rosterBatchStatus } from '../services/roster-job.service.js';
 import { collectShiftRoster, applyRosterSnapshot } from '../services/roster-sync.service.js';
-import { branchInfo } from '../config/branches.js';
+import { branchInfo, CARE_BRANCHES } from '../config/branches.js';
 import { getPool } from '../services/db.service.js';
 import { audit } from '../services/audit.service.js';
 import { notifyUrgentCreated,notifyUrgentResolved } from '../services/telegram.service.js';
 import { sanitizeWoundImages } from '../services/media-retention.service.js';
-import { getResidentCareHistoryFast,getStaffOptionsFast,getShiftsFast,getShiftsPageFast,getShiftDetailFast,getReportBundleFast,getDashboardBundleFast,getStaffReportBundleFast,getStaffCalendarFast,getStaffDayDetailFast,getResidentVitalsReportFast,createShiftFast,updateShiftStaffFast,deleteShiftFast,getShiftDeletePreviewFast,shiftDeletePlan,validateShiftDeleteRequest,assertShiftDeleteAllowed,shiftDeleteAuditRow } from '../services/fast-query.service.js';
+import { getResidentCareHistoryFast,getStaffOptionsFast,getShiftsFast,getShiftsPageFast,getShiftDetailFast,getReportBundleFast,getDashboardBundleFast,getStaffReportBundleFast,getStaffCalendarFast,getStaffRosterMonthFast,getStaffDayDetailFast,getResidentVitalsReportFast,createShiftFast,updateShiftStaffFast,deleteShiftFast,getShiftDeletePreviewFast,shiftDeletePlan,validateShiftDeleteRequest,assertShiftDeleteAllowed,shiftDeleteAuditRow } from '../services/fast-query.service.js';
 
 const router = Router();
 // Express 4 does not forward rejected async route handlers to the JSON error middleware.
@@ -748,6 +748,12 @@ router.get('/reports/staff/calendar',allowPermission('REPORT.VIEW'),async(req,re
   const branchId=req.user.role==='ADMIN'?String(req.query.branchId||''):String(req.user.branchId||'');
   const staffId=String(req.query.staffId||'');
   const options={from:range.from,to:range.to,branchId,staffId};
+  if(req.query.view==='roster'){
+    if((Date.parse(range.to)-Date.parse(range.from))/86400000>30)return res.status(422).json({success:false,message:'Chọn tối đa 31 ngày.'});
+    const data=await getStaffRosterMonthFast(req.user,options)||staffRosterMonth(await getStore(),req.user,options);
+    const branches=CARE_BRANCHES.filter(b=>req.user.role==='ADMIN'||String(b.id)===branchId);
+    return res.json({success:true,data:{...data,branches}});
+  }
   const data=await getStaffCalendarFast(req.user,options) || staffCalendarReport(await getStore(),req.user,options);
   if(req.query.includeStaff==='1')return res.json({success:true,data,staff:await staffReportData(req)});
   res.json({success:true,data});

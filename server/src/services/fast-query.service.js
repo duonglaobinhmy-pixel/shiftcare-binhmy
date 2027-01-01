@@ -1,3 +1,4 @@
+import {staffRosterMonth} from './staff-report.service.js';
 import { withAttentionProgress } from '../utils/attention-progress.js';
 import { carryForward } from './carry-forward.service.js';
 import { shiftPageMeta } from './shift-pagination.service.js';
@@ -360,6 +361,29 @@ export async function getStaffReportBundleFast(user,{from,to,branchId=''}){
 }
 
 
+
+// Compact monthly roster; two scoped reads, never fetch care records.
+export async function getStaffRosterMonthFast(user,options){
+  if(!await ready())return null;
+  const {from,to}=options;
+  const branch=user.role==='ADMIN'?String(options.branchId||''):String(user.branchId||'');
+  if(user.role!=='ADMIN'&&!branch)throw Object.assign(new Error('Tài khoản chưa có cơ sở.'),{status:403});
+  const params=branch?[from,to,branch]:[from,to];
+  const db=getPool();
+  const [sr,dr]=await Promise.all([
+    db.query(`SELECT s.id,s.shift_date::text AS shift_date,s.shift_type,s.branch_id,s.branch_name_cache,
+      EXISTS(SELECT 1 FROM handovers h WHERE h.shift_id=s.id AND h.confirmed_at IS NOT NULL) AS handover,
+      COALESCE(json_agg(json_build_object('id',sm.id,'employeeCode',sm.employee_code,'fullName',sm.full_name,'branchId',sm.branch_id)) FILTER (WHERE sm.id IS NOT NULL),'[]'::json) AS assigned_staff
+      FROM shifts s LEFT JOIN shift_staff ss ON ss.shift_id=s.id LEFT JOIN staff_members sm ON sm.id=ss.staff_id
+      WHERE s.shift_date BETWEEN $1::date AND $2::date${branch?' AND s.branch_id=$3':''}
+      GROUP BY s.id ORDER BY s.shift_date,s.id`,params),
+    db.query(`SELECT sm.id,sm.employee_code,sm.full_name,sm.branch_id,COALESCE(br.name_cache,'') AS branch_name
+      FROM staff_members sm LEFT JOIN bcare_branches_ref br ON br.bcare_branch_id=sm.branch_id
+      WHERE sm.deleted=FALSE AND sm.active IS DISTINCT FROM FALSE${branch?' AND sm.branch_id=$1':''}`,branch?[branch]:[])
+  ]);
+  return staffRosterMonth({shifts:sr.rows.map(s=>({id:s.id,shiftDate:s.shift_date,shiftType:s.shift_type,branchId:s.branch_id,branchName:s.branch_name_cache,handover:s.handover,assignedStaff:s.assigned_staff})),
+    staffMembers:dr.rows.map(p=>({id:p.id,employeeCode:p.employee_code,fullName:p.full_name,branchId:p.branch_id,branchName:p.branch_name}))},user,options);
+}
 
 export async function getStaffCalendarFast(user,{from,to,branchId='',staffId=''}){
   if(!await ready())return null;

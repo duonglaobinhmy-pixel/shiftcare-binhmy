@@ -1,219 +1,53 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import {useQueryFilter} from '../utils/use-query-filter';
-import ReportTrend, {dayRows} from '../components/ReportTrend';
+import {useEffect,useState} from 'react';
+import {useNavigate,useSearchParams} from 'react-router-dom';
 import {useAuth} from '../context/AuthContext';
-import { api } from '../services/api';
+import {request} from '../services/api';
+import '../styles/StaffReports.css';
 
-const VN_TZ = 'Asia/Ho_Chi_Minh';
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: VN_TZ }).format(new Date());
-const monthOf = value => String(value || today()).slice(0, 7);
-
-function monthBounds(month) {
-  const [year, mon] = month.split('-').map(Number);
-  const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
-  return {
-    from: `${month}-01`,
-    to: `${month}-${String(last).padStart(2, '0')}`
-  };
-}
-
-function formatDate(value) {
-  if (!value) return '—';
-  const [y, m, d] = value.split('-');
-  return `${d}/${m}/${y}`;
-}
-
-function buildCalendarCells(month) {
-  const [year, mon] = month.split('-').map(Number);
-  const first = new Date(Date.UTC(year, mon - 1, 1));
-  const daysInMonth = new Date(Date.UTC(year, mon, 0)).getUTCDate();
-  const mondayIndex = (first.getUTCDay() + 6) % 7;
-  const cells = [];
-  for (let i = 0; i < mondayIndex; i += 1) cells.push(null);
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    cells.push(`${month}-${String(day).padStart(2, '0')}`);
-  }
-  while (cells.length % 7) cells.push(null);
-  return cells;
-}
-
-export default function StaffReports() {
-  const navigate = useNavigate();
-  const {user}=useAuth();
-  const [staffData,setStaffData]=useState(null);
-  const [draft,setDraft,applied]=useQueryFilter({month:monthOf(today()),branchId:user.branchId||'',staffId:''});
-  const {month,branchId,staffId}=draft;
-  const setMonth=month=>setDraft(v=>({...v,month})),setBranchId=branchId=>setDraft(v=>({...v,branchId,staffId:''})),setStaffId=staffId=>setDraft(v=>({...v,staffId}));
-  const [branches, setBranches] = useState([]);
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState('');
-
-  const bounds = useMemo(() => monthBounds(applied.month), [applied.month]);
-  const cells = useMemo(() => buildCalendarCells(month), [month]);
-  const dayMap = useMemo(() => new Map((data?.days || []).map(x => [x.date, x])), [data]);
-
-  useEffect(() => {
-    api.branches()
-      .then(r => setBranches(r.data || []))
-      .catch(e => setErr(e.message));
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setErr('');
-    setData(null);setStaffData(null);
-    api.staffCalendar(bounds.from,bounds.to,applied.branchId,applied.staffId,true)
-      .then(r => {
-        if(alive){setData(r.data||null);setStaffData(r.staff||null);}
-      })
-      .catch(e => {
-        if (alive) setErr(e.message);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => { alive = false; };
-  }, [bounds.from, bounds.to, applied.branchId, applied.staffId]);
-
-  const staffStats=useMemo(()=>(staffData?.staffDetails||[]).filter(p=>!staffId||String(p.id)===String(staffId)).map(p=>{
-    const shifts=(p.shifts||[]).filter(s=>s.shiftDate>=bounds.from&&s.shiftDate<=bounds.to);
-    return {...p,shiftCount:shifts.length,dayCount:shifts.filter(s=>s.shiftType==='MORNING').length,nightCount:shifts.filter(s=>s.shiftType==='NIGHT').length};
-  }),[staffData,staffId,bounds]);
-  const staffingTrend=useMemo(()=>dayRows(bounds.from,bounds.to).map(row=>{
-    const shifts=(staffData?.calendar||[]).filter(s=>s.shiftDate===row.date);
-    const count=type=>new Set(shifts.filter(s=>s.shiftType===type).flatMap(s=>(s.staff||[]).filter(p=>!staffId||String(p.id)===String(staffId)).map(p=>String(p.id)))).size;
-    return {...row,day:count('MORNING'),night:count('NIGHT')};
-  }),[staffData,bounds,staffId]);
-  const summary = data?.summary || {};
-  const staffDirectory = data?.staffDirectory || [];
-
-  function openDay(date) {
-    const qs = new URLSearchParams();
-    if (branchId) qs.set('branchId', branchId);
-    if (staffId) qs.set('staffId', staffId);
-    qs.set('month', month);
-    navigate(`/reports/staff/day/${date}?${qs.toString()}`);
-  }
-
-  return (
-    <section>
-      <header className="page-head report-page-head">
-        <div>
-          <h1>Lịch ca nhân viên</h1>
-          <p>Nhân sự theo ca sáng / ca tối và số ca của từng người. Lịch bên dưới mở chi tiết mỗi ngày.</p>
-        </div>
-        <div className="actions report-top-actions">
-          <button className="secondary" onClick={() => window.print()}>In / PDF</button>
-        </div>
-      </header>
-
-      <div className="report-period-panel staff-calendar-filter">
-        <div className="report-period-inputs calendar-filter-grid">
-          <label>
-            Tháng
-            <input type="month" value={month} onChange={e => setMonth(e.target.value)} />
-          </label>
-          <label>
-            Cơ sở
-            <select disabled={user.role!=='ADMIN'} value={branchId} onChange={e => { setBranchId(e.target.value); setStaffId(''); }}>
-              <option value="">Tất cả cơ sở</option>
-              {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Nhân viên
-            <select value={staffId} onChange={e => setStaffId(e.target.value)}>
-              <option value="">Tất cả nhân viên</option>
-              {staffDirectory.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.employeeCode ? `${s.employeeCode} — ` : ''}{s.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="report-range-summary">
-            <small>Khoảng</small>
-            <b>{formatDate(bounds.from)} → {formatDate(bounds.to)}</b>
-          </div>
-        </div>
-      </div>
-
-      {err && <div className="error">{err}</div>}
-
-      {loading ? (
-        <div className="page-loading">
-          <div className="page-loading-card">
-            <span className="loading-spinner" />
-            <b>Đang tải lịch ca...</b>
-            <small>Chỉ lấy dữ liệu tổng hợp nên không tải toàn bộ chi tiết ca.</small>
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="stats report-kpis calendar-kpis">
-            <div className="stat"><b>{summary.shiftCount || 0}</b><span>Ca trong tháng</span></div>
-            <div className="stat"><b>{summary.staffCount || 0}</b><span>Nhân viên có trực</span></div>
-            <div className="stat"><b>{staffStats.reduce((n,p)=>n+p.dayCount,0)}</b><span>Lượt nhân sự trực ca sáng</span></div>
-            <div className="stat"><b>{staffStats.reduce((n,p)=>n+p.nightCount,0)}</b><span>Lượt nhân sự trực ca tối</span></div>
-            <div className="stat success-stat"><b>{summary.handoverDone || 0}</b><span>Đã bàn giao</span></div>
-          </div>
-
-          <ReportTrend title="Số nhân sự theo ca sáng / ca tối" description="Mỗi nhân sự tính một lần cho mỗi loại ca trong ngày, theo ngày bắt đầu ca. Không đếm lại ca tối khi có ghi nhận sau 0 giờ." rows={staffingTrend} unit="người" series={[{key:'day',label:'Trực ca sáng',color:'#2563eb'},{key:'night',label:'Trực ca tối',color:'#7c3aed'}]}/>
-          <div className="panel"><h2>Số ca từng nhân sự</h2><p>Tính theo phân công và ngày bắt đầu ca trong tháng; số ca không phải số lượt ghi nhận.</p><div className="table-wrap"><table><thead><tr><th>Mã NV</th><th>Họ tên</th><th>Cơ sở</th><th>Tổng ca</th><th>Ca sáng</th><th>Ca tối</th></tr></thead><tbody>{staffStats.map(p=><tr key={p.id}><td>{p.employeeCode}</td><td>{p.fullName}</td><td>{p.branchName}</td><td>{p.shiftCount}</td><td>{p.dayCount}</td><td>{p.nightCount}</td></tr>)}{!staffStats.length&&<tr><td colSpan="6">Không có phân công trong kỳ.</td></tr>}</tbody></table></div></div>
-          <div className="panel staff-month-calendar-panel">
-            <div className="panel-title">
-              <div>
-                <h2>Tháng {month.split('-')[1]}/{month.split('-')[0]}</h2>
-                <p>Mỗi ô chỉ hiển thị icon và số tổng. Bấm ngày để xem đầy đủ ca, nhân viên, ghi nhận và bàn giao.</p>
-              </div>
-            </div>
-
-            <div className="month-calendar-weekdays">
-              {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(x => <div key={x}>{x}</div>)}
-            </div>
-
-            <div className="month-calendar-grid">
-              {cells.map((date, idx) => {
-                if (!date) return <div className="month-calendar-cell empty-day" key={`empty-${idx}`} />;
-                const d = dayMap.get(date) || {};
-                const hasData = (d.shiftCount || 0) + (d.changeCount || 0) + (d.toiletingCount || 0) > 0;
-                return (
-                  <button
-                    type="button"
-                    className={`month-calendar-cell ${hasData ? 'has-data' : ''} ${date === today() ? 'is-today' : ''}`}
-                    key={date}
-                    onClick={() => openDay(date)}
-                  >
-                    <div className="month-calendar-date">
-                      <b>{Number(date.slice(-2))}</b>
-                      {date === today() && <span>Hôm nay</span>}
-                    </div>
-                    <div className="month-calendar-icons">
-                      {!!d.shiftCount && <span title="Số ca">🕒 <b>{d.shiftCount}</b></span>}
-                      {!!d.staffCount && <span title="Nhân viên có trực">👥 <b>{d.staffCount}</b></span>}
-                      {!!d.changeCount && <span title="Biến động">📝 <b>{d.changeCount}</b></span>}
-                      {!!d.toiletingCount && <span title="Tiêu / tiểu">🚽 <b>{d.toiletingCount}</b></span>}
-                      {!!d.redCount && <span className="calendar-red" title="Cảnh báo đỏ">🔴 <b>{d.redCount}</b></span>}
-                      {!!d.yellowCount && <span className="calendar-yellow" title="Cảnh báo vàng">🟡 <b>{d.yellowCount}</b></span>}
-                      {!!d.handoverDone && <span title="Đã bàn giao">✅ <b>{d.handoverDone}</b></span>}
-                      {!!d.handoverPending && <span title="Chưa bàn giao">⏳ <b>{d.handoverPending}</b></span>}
-                    </div>
-                    {!hasData && <small className="calendar-no-data">Không phát sinh</small>}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="calendar-legend">
-              <span>🕒 Ca</span><span>👥 Nhân viên</span><span>📝 Biến động</span><span>🚽 Tiêu/tiểu</span>
-              <span>🔴 Đỏ</span><span>🟡 Vàng</span><span>✅ Đã bàn giao</span><span>⏳ Chưa bàn giao</span>
-            </div>
-          </div>
-        </>
-      )}
-    </section>
-  );
+const today=()=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const get=t=>parts.find(p=>p.type===t)?.value;return get('year')+'-'+get('month')+'-'+get('day')};
+const currentMonth=()=>today().slice(0,7);
+const validMonth=m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m||'')&&Number(m.slice(0,4))>=1900&&Number(m.slice(0,4))<=2100;
+const bounds=m=>{const [y,n]=m.split('-').map(Number);return {from:m+'-01',to:m+'-'+new Date(Date.UTC(y,n,0)).getUTCDate()}};
+const nextMonth=(m,delta)=>{const [y,n]=m.split('-').map(Number);return new Date(Date.UTC(y,n-1+delta,1)).toISOString().slice(0,7)};
+const cells=m=>{const {from,to}=bounds(m),a=Array((new Date(from+'T00:00:00Z').getUTCDay()+6)%7).fill(null);for(let i=1;i<=Number(to.slice(-2));i++)a.push(m+'-'+String(i).padStart(2,'0'));while(a.length%7)a.push(null);return a};
+const fmt=d=>d.split('-').reverse().join('/');
+const monthNames=Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'));
+export default function StaffReports(){
+  const navigate=useNavigate(),[params,setParams]=useSearchParams(),{user}=useAuth();
+  const month=validMonth(params.get('month'))?params.get('month'):currentMonth(),branchId=user.role==='ADMIN'?(params.get('branchId')||''):user.branchId||'',staffId=params.get('staffId')||'';
+  const [year,mon]=month.split('-'),{from,to}=bounds(month),[view,setView]=useState('calendar'),[revision,setRevision]=useState(0),[loaded,setLoaded]=useState(null),[error,setError]=useState('');
+  const query=new URLSearchParams({from,to,view:'roster',...(branchId?{branchId}:{}),...(staffId?{staffId}:{})}).toString();
+  const identity=JSON.stringify([user.id||user.sub,user.role,user.branchId]),key=JSON.stringify([identity,query,revision]),data=loaded?.key===key?loaded.data:null;
+  const options=loaded?.identity===identity?loaded.data:null;
+  const loading=!data&&!error;
+  useEffect(()=>{
+    let alive=true;setError('');
+    // Ordinary GET shares an in-flight request; obsolete responses never replace the chosen month.
+    const timer=setTimeout(()=>request('/reports/staff/calendar?'+query).then(r=>{if(alive){if(!r.data)throw new Error('Thiếu dữ liệu lịch ca.');setLoaded({key,data:r.data,identity})}}).catch(e=>{if(alive)setError(e.message)}),180);
+    return()=>{alive=false;clearTimeout(timer)};
+  },[key]);
+  function patch(changes){const next=new URLSearchParams(params);next.set('month',month);for(const [k,v] of Object.entries(changes)){if(v)next.set(k,v);else next.delete(k)}setParams(next,{replace:true})}
+  function changeMonth(m){if(validMonth(m))patch({month:m})}
+  function openDay(date){const q=new URLSearchParams({month,...(branchId?{branchId}:{}),...(staffId?{staffId}:{})});navigate('/reports/staff/day/'+date+'?'+q)}
+  const summary=data?.summary||{},days=new Map((data?.days||[]).map(d=>[d.date,d])),years=Array.from({length:Math.max(Number(currentMonth().slice(0,4))+1,Number(year))-1899},(_,i)=>1900+i).reverse();
+  const directory=(options?.staffDirectory||[]).filter(p=>!branchId||String(p.branchId)===branchId);
+  return <section className="staff-roster-page">
+    <header className="page-head report-page-head"><div><h1>Lịch ca nhân viên</h1><p>Phân công theo ngày bắt đầu ca; không đếm ca tối hai lần khi qua 0 giờ.</p></div><button className="secondary" disabled={!data} onClick={()=>window.print()}>In / PDF</button></header>
+    <div className="panel roster-month-filters">
+      <div className="roster-month-nav"><button className="secondary" disabled={month==='1900-01'} onClick={()=>changeMonth(nextMonth(month,-1))} aria-label="Tháng trước">‹</button><label>Tháng<select value={mon} onChange={e=>changeMonth(year+'-'+e.target.value)}>{monthNames.map(m=><option key={m} value={m}>{m}</option>)}</select></label><label>Năm<select value={year} onChange={e=>changeMonth(e.target.value+'-'+mon)}>{years.map(y=><option key={y} value={y}>{y}</option>)}</select></label><button className="secondary" disabled={month==='2100-12'} onClick={()=>changeMonth(nextMonth(month,1))} aria-label="Tháng sau">›</button><button className="secondary" onClick={()=>changeMonth(currentMonth())}>Tháng này</button></div>
+      <div className="roster-filter-fields"><label>Cơ sở<select value={branchId} disabled={user.role!=='ADMIN'} onChange={e=>patch({branchId:e.target.value,staffId:''})}><option value="">Tất cả cơ sở</option>{(options?.branches||[]).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}{branchId&&!(options?.branches||[]).some(b=>b.id===branchId)&&<option value={branchId}>{user.branchName||'Cơ sở đã chọn'}</option>}</select></label><label>Nhân viên<select value={staffId} onChange={e=>patch({staffId:e.target.value})}><option value="">Tất cả nhân viên</option>{directory.map(p=><option key={p.id} value={p.id}>{p.employeeCode?p.employeeCode+' · ':''}{p.fullName}</option>)}{staffId&&!directory.some(p=>p.id===staffId)&&<option value={staffId}>Nhân viên đã chọn</option>}</select></label></div>
+      <div className="roster-range"><strong>{fmt(from)} – {fmt(to)}</strong><button className="secondary" disabled={loading} onClick={()=>setRevision(x=>x+1)}>Tải lại</button></div>
+    </div>
+    {error&&<div className="error" role="alert">{error}</div>}
+    {loading&&<div className="panel" role="status">Đang tải lịch tháng {mon}/{year}…</div>}
+    {data&&<>
+      <div className="roster-stats">{[['Ca trong tháng',summary.shiftCount],['Nhân viên có trực',summary.staffCount],['Lượt phân công sáng',summary.morning],['Lượt phân công tối',summary.night],['Chưa bàn giao',summary.handoverPending]].map(([label,n])=><div className="stat" key={label}><b>{n||0}</b><span>{label}</span></div>)}</div>
+      <div className="roster-view-tabs"><button className={view==='calendar'?'':'secondary'} onClick={()=>setView('calendar')}>Lịch tháng</button><button className={view==='staff'?'':'secondary'} onClick={()=>setView('staff')}>Theo nhân viên ({summary.staffCount||0})</button></div>
+      {view==='calendar'?<div className="panel roster-calendar"><div className="panel-title"><h2>Tháng {mon}/{year}</h2><span>{summary.shiftCount||0} ca · {summary.handoverDone||0} đã bàn giao</span></div>
+        {!summary.shiftCount&&<p className="roster-empty">Không có ca bắt đầu trong tháng này theo bộ lọc. Dùng nút ‹ để xem tháng trước.</p>}
+        <div className="roster-calendar-grid">{['T2','T3','T4','T5','T6','T7','CN'].map(d=><div className="roster-weekday" key={d}>{d}</div>)}{cells(month).map((date,i)=>{if(!date)return <div className="roster-blank" key={'blank'+i}/>;const d=days.get(date);return <button key={date} className={'roster-day '+(date===today()?'roster-today ':'')+(d?'has-roster':'')} onClick={()=>openDay(date)} aria-label={fmt(date)+' · '+(d?.shiftCount||0)+' ca'}><b>{Number(date.slice(-2))}</b>{d?<><span className="roster-morning">Sáng <strong>{d.morning}</strong></span><span className="roster-night">Tối <strong>{d.night}</strong></span>{!!d.other&&<span>Khác {d.other}</span>}{!!d.handoverPending&&<small>Chờ BG: {d.handoverPending}</small>}{!!d.unassigned&&<small>Thiếu NV: {d.unassigned}</small>}</>:<small>—</small>}</button>})}</div>
+        <p className="roster-note">Sáng/Tối: số người riêng biệt theo ngày và loại ca. Chờ BG: số ca chưa bàn giao. Bấm ngày để xem chi tiết, kể cả phát sinh từ ca nguồn hôm trước.</p>
+      </div>:<div className="panel"><div className="panel-title"><h2>Phân công từng nhân viên</h2><small>{data.staffDetails.length} nhân viên</small></div><div className="roster-table-wrap"><table className="roster-table"><thead><tr><th>Nhân viên / Mã NV</th><th>Cơ sở</th><th>Tổng ca</th><th>Sáng</th><th>Tối</th></tr></thead><tbody>{data.staffDetails.map(p=><tr key={p.id}><td><button className="roster-person-link" onClick={()=>{patch({staffId:p.id});setView('calendar')}}>{p.fullName}</button><small>{p.employeeCode}</small></td><td>{p.branchName||'—'}</td><td><b>{p.shiftCount}</b><div className="roster-track"><i style={{width:100*p.shiftCount/Math.max(1,...data.staffDetails.map(x=>x.shiftCount))+'%'}}/></div></td><td>{p.morning}</td><td>{p.night}</td></tr>)}{!data.staffDetails.length&&<tr><td colSpan={5}>Không có nhân viên được phân công.</td></tr>}</tbody></table></div></div>}
+    </>}
+  </section>
 }

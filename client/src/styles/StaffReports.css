@@ -1,0 +1,27 @@
+.staff-roster-page{min-width:0;max-width:100%}
+.roster-month-filters{display:grid;gap:12px}
+.roster-month-nav,.roster-range{display:flex;flex-wrap:wrap;gap:9px;align-items:end}
+.roster-month-nav label,.roster-filter-fields label{display:grid;gap:5px;min-width:0;font-weight:700}
+.roster-month-nav select{min-width:75px}
+.roster-month-nav button,.roster-range button,.roster-filter-fields select,.roster-month-nav select{min-height:42px}
+.roster-filter-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.roster-filter-fields select{width:100%;min-width:0}
+.roster-range{align-items:center;justify-content:space-between;color:#21654e}
+.roster-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;margin:12px 0}
+.roster-stats .stat{min-width:0;padding:12px}.roster-stats .stat b{display:block;font-size:1.45rem}
+.roster-view-tabs{display:flex;gap:8px;margin:12px 0}
+.roster-calendar{min-width:0}.roster-calendar .panel-title{flex-wrap:wrap;gap:8px}
+.roster-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.roster-weekday{text-align:center;font-weight:700;font-size:.85rem;color:#687d74;padding:6px 0}
+.roster-day,.roster-blank{min-width:0;min-height:104px;border:1px solid #dce8e1;border-radius:9px;padding:7px}
+.roster-day{background:#fff;color:#234539;display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:4px;white-space:normal;font-weight:500}
+.roster-day:hover{background:#eff9f3;color:#234539}.roster-day.has-roster{background:#f5faf7}.roster-day.roster-today{outline:2px solid #23805e;outline-offset:-2px}
+.roster-day>b{font-size:1rem}.roster-day span{display:flex;justify-content:space-between;gap:3px;padding:3px 5px;border-radius:5px;font-size:.78rem;flex-wrap:wrap}
+.roster-morning{background:#dcefe6;color:#216449}.roster-night{background:#e9e5f6;color:#594691}
+.roster-day small{font-size:.7rem;color:#856317;overflow-wrap:anywhere}.roster-blank{background:#f6f8f7;border-style:dashed}
+.roster-note,.roster-empty{color:#62776b;font-size:.85rem;line-height:1.5;margin:10px 0 0}
+.roster-table-wrap{overflow-x:auto;max-width:100%}.roster-table{width:100%;min-width:515px}.roster-table th,.roster-table td{padding:9px;text-align:left}.roster-table td small{display:block;color:#697b73}
+.roster-person-link{background:transparent;color:#17694e;padding:0;text-align:left;white-space:normal;text-decoration:underline}.roster-track{height:5px;min-width:30px;background:#eaf0ed;border-radius:4px;overflow:hidden;margin-top:4px}.roster-track i{display:block;height:100%;background:#267e5d}
+@media(max-width:650px){.roster-calendar-grid{gap:3px}.roster-day,.roster-blank{padding:4px;min-height:96px;border-radius:5px}.roster-day span{padding:3px 2px;font-size:.7rem;display:grid;gap:1px}.roster-day small{font-size:.62rem}.roster-weekday{font-size:.7rem}.roster-filter-fields{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:380px){.roster-day span{font-size:.65rem}.roster-day{padding:3px}}
+@media print{.roster-month-filters,.roster-view-tabs,.staff-roster-page .page-head button{display:none!important}.roster-calendar-grid{gap:3px}.roster-day,.roster-blank{min-height:70px;break-inside:avoid}}
