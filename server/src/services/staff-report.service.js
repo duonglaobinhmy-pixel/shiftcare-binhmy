@@ -11,16 +11,44 @@ const level = row => row.vitals?.alertLevel === 'RED' || row.eventType === 'FALL
   ? 'RED' : row.vitals?.alertLevel === 'YELLOW' || row.priority === 'MEDIUM' ? 'YELLOW' : null;
 const blank = () => ({ shiftCount: 0, staffCount: 0, changeCount: 0, toiletingCount: 0, redCount: 0, yellowCount: 0, openCount: 0, handoverDone: 0, handoverPending: 0 });
 
-export function staffDayReport(store, user, { date, branchId = '', staffId = '' }) {
+// A resolution is a separate journal event, not a second original observation.
+export function attachStaffResolutionEvents(shifts,records,sourceShifts=[]){
+  const targetMap=new Map(shifts.map(s=>[String(s.id),s]));
+  const sourceMap=new Map(sourceShifts.map(s=>[String(s.id),s]));
+  const events=new Map(shifts.map(s=>[String(s.id),[]]));
+  const seen=new Set();
+  for(const r of records){
+    if(r.deleted||!r.id||seen.has(String(r.id))||!r.resolvedInShiftId)continue;
+    const target=targetMap.get(String(r.resolvedInShiftId));
+    const at=r.resolvedAt||r.attentionResolvedAt;
+    if(!target||String(target.branchId)!==String(r.branchId)||!at||!Number.isFinite(Date.parse(at))||
+      (r.attentionStatus!=='RESOLVED'&&r.followUpStatus!=='RESOLVED'))continue;
+    const source=sourceMap.get(String(r.shiftId));
+    if(source&&String(source.branchId)!==String(target.branchId))continue;
+    seen.add(String(r.id));
+    events.get(String(target.id)).push({id:String(r.id),residentId:r.residentId,residentName:r.residentName||'NCT',
+      branchId:r.branchId,branchName:r.branchName||target.branchName||'',sourceShiftId:r.shiftId,
+      sourceShiftDate:source?.shiftDate||r.sourceShiftDate||'',sourceShiftType:source?.shiftType||r.sourceShiftType||'',
+      sourceOccurredAt:r.occurredAt||r.createdAt||null,sourceContent:r.content||'',
+      resolvedInShiftId:target.id,resolvedAt:at,resolvedByName:r.resolvedByName||'',resolutionNote:r.resolutionNote||'',
+      resolutionUpdatedAt:r.resolutionUpdatedAt||null,resolutionUpdatedByName:r.resolutionUpdatedByName||''});
+  }
+  return shifts.map(s=>({...s,resolutionEvents:events.get(String(s.id)).sort((a,b)=>Date.parse(a.resolvedAt)-Date.parse(b.resolvedAt)||a.id.localeCompare(b.id))}));
+}
+
+export function staffDayReport(store, user, { date, branchId = '', staffId = '', basis = 'event' }) {
   const branch = user.role === 'ADMIN' ? String(branchId) : String(user.branchId || '');
   const scoped = row => (!branch || String(row.branchId) === branch) && (user.role === 'ADMIN' || String(row.branchId) === String(user.branchId || ''));
-  const changes = (store.changeLogs || []).filter(row => !row.deleted && scoped(row) && dateVN(row.occurredAt || row.createdAt) === date).map(row => withAttentionProgress({
+  const sourceShifts = (store.shifts || []).filter(s => !s.deleted && scoped(s) && (!staffId || (s.assignedStaff || []).some(p => String(p.id) === String(staffId))));
+  const startIds = new Set(sourceShifts.filter(s => s.shiftDate === date).map(s => String(s.id)));
+  const belongs = (row, eventDate) => basis === 'shift' ? startIds.has(String(row.shiftId)) : dateVN(eventDate) === date;
+  const changes = (store.changeLogs || []).filter(row => !row.deleted && scoped(row) && belongs(row,row.occurredAt || row.createdAt)).map(row => withAttentionProgress({
     ...row, attentionLevel: level(row), attentionStatus: level(row) ? row.attentionStatus === 'RESOLVED' ? 'RESOLVED' : 'OPEN' : null,
     imageCount: (row.woundImages || []).length
   }));
-  const toilets = (store.toiletingLogs || []).filter(row => !row.deleted && scoped(row) && dateVN(row.createdAt) === date);
+  const toilets = (store.toiletingLogs || []).filter(row => !row.deleted && scoped(row) && belongs(row,row.createdAt));
   const activityIds = new Set([...changes, ...toilets].map(row => String(row.shiftId)));
-  const shifts = (store.shifts || []).filter(shift => scoped(shift) && (!staffId || (shift.assignedStaff || []).some(person => String(person.id) === String(staffId))) && (shift.shiftDate === date || activityIds.has(String(shift.id)))).map(shift => {
+  const shifts = sourceShifts.filter(shift => shift.shiftDate === date || (basis !== 'shift' && activityIds.has(String(shift.id)))).map(shift => {
     const sc = changes.filter(row => String(row.shiftId) === String(shift.id)).sort((a, b) => String(b.occurredAt || b.createdAt).localeCompare(String(a.occurredAt || a.createdAt)));
     const st = toilets.filter(row => String(row.shiftId) === String(shift.id)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     return {
@@ -39,7 +67,9 @@ export function staffDayReport(store, user, { date, branchId = '', staffId = '' 
     for (const key of ['changeCount', 'toiletingCount', 'redCount', 'yellowCount', 'openCount']) summary[key] += shift[key];
     summary[shift.handover.confirmedAt ? 'handoverDone' : 'handoverPending']++;
   }
-  return { date, branchId: branch, staffId: String(staffId), summary, shifts };
+  const detailed=basis==='shift'?attachStaffResolutionEvents(shifts,(store.changeLogs||[]).filter(scoped),store.shifts||[]):shifts;
+  if(basis==='shift')summary.resolutionCount=detailed.reduce((n,s)=>n+s.resolutionEvents.length,0);
+  return { date, basis, branchId: branch, staffId: String(staffId), summary, shifts:detailed };
 }
 
 export function staffCalendarReport(store, user, { from, to, branchId = '', staffId = '' }) {

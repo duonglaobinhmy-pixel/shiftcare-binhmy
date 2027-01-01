@@ -1,4 +1,4 @@
-import {staffRosterMonth} from './staff-report.service.js';
+import {staffRosterMonth,attachStaffResolutionEvents} from './staff-report.service.js';
 import { withAttentionProgress } from '../utils/attention-progress.js';
 import { carryForward } from './carry-forward.service.js';
 import { shiftPageMeta } from './shift-pagination.service.js';
@@ -499,14 +499,15 @@ export async function getStaffCalendarFast(user,{from,to,branchId='',staffId=''}
   };
 }
 
-export async function getStaffDayDetailFast(user,{date,branchId='',staffId=''}){
+export async function getStaffDayDetailFast(user,{date,branchId='',staffId='',basis='shift'}){
   if(!await ready())return null;
   const effectiveBranch=user.role==='ADMIN'?String(branchId||''):String(user.branchId||'');
   const staffFilter=String(staffId||'');
   const db=getPool();
 
-  const params=[date,date,date,date,date];
-  let where=`(
+  const byShift=basis==='shift';
+  const params=byShift?[date]:[date,date,date,date,date];
+  let where=byShift?`s.shift_date=$1::date`:`(
     s.shift_date=$1::date
     OR EXISTS(
       SELECT 1 FROM care_records cx
@@ -549,32 +550,37 @@ export async function getStaffDayDetailFast(user,{date,branchId='',staffId=''}){
 
   const shifts=sr.rows.map(mapShiftRow).filter(x=>scopeShift(user,x));
   const shiftIds=shifts.map(x=>x.id);
-  if(!shiftIds.length)return {date,branchId:effectiveBranch,staffId:staffFilter,summary:{shiftCount:0,staffCount:0,changeCount:0,toiletingCount:0,redCount:0,yellowCount:0,openCount:0,handoverDone:0,handoverPending:0},shifts:[]};
+  if(!shiftIds.length)return {date,basis,branchId:effectiveBranch,staffId:staffFilter,summary:{shiftCount:0,staffCount:0,changeCount:0,toiletingCount:0,redCount:0,yellowCount:0,openCount:0,handoverDone:0,handoverPending:0},shifts:[]};
 
+  // Shift-based detail deliberately has no event-date restriction: the shift ID
+  // is the source of truth, including late entries and observations after midnight.
+  const recordParams=byShift?[shiftIds]:[shiftIds,date,date];
+  const careDate=byShift?'':` AND c.occurred_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AND c.occurred_at < ((($3::date + 1)::timestamp) AT TIME ZONE 'Asia/Ho_Chi_Minh')`;
+  const toiletDate=byShift?'':` AND t.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AND t.created_at < ((($3::date + 1)::timestamp) AT TIME ZONE 'Asia/Ho_Chi_Minh')`;
+  const selectedCare=byShift?`(c.shift_id=ANY($1::text[]) OR (c.legacy_extra->>'resolvedInShiftId'=ANY($1::text[]) AND EXISTS(SELECT 1 FROM shifts target WHERE target.id=c.legacy_extra->>'resolvedInShiftId' AND target.branch_id=c.branch_id)))`:`c.shift_id=ANY($1::text[])`;
   const [cr,tr]=await Promise.all([
     db.query(`
-      SELECT c.*,(SELECT array_agg(category_code ORDER BY category_code) FROM care_record_categories WHERE care_record_id=c.id) AS category_codes,v.pulse,v.temperature,v.bp_sys,v.bp_dia,v.spo2,v.respiratory_rate,v.concern,v.alert_level,v.alerts,v.urgent,v.blood_glucose,v.insulin_dose_units,
+      SELECT c.*,src.shift_date::text source_shift_date,src.shift_type source_shift_type,(SELECT array_agg(category_code ORDER BY category_code) FROM care_record_categories WHERE care_record_id=c.id) AS category_codes,v.pulse,v.temperature,v.bp_sys,v.bp_dia,v.spo2,v.respiratory_rate,v.concern,v.alert_level,v.alerts,v.urgent,v.blood_glucose,v.insulin_dose_units,
              (SELECT COUNT(*)::int FROM care_record_images i WHERE i.care_record_id=c.id) image_count
       FROM care_records c
+      JOIN shifts src ON src.id=c.shift_id AND src.branch_id=c.branch_id
       LEFT JOIN care_record_vitals v ON v.care_record_id=c.id
-      WHERE c.shift_id=ANY($1::text[]) AND c.deleted=FALSE
-        AND c.occurred_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
-        AND c.occurred_at < ((($3::date + 1)::timestamp) AT TIME ZONE 'Asia/Ho_Chi_Minh')
+      WHERE ${selectedCare} AND c.deleted=FALSE${careDate}
       ORDER BY c.occurred_at DESC
-    `,[shiftIds,date,date]),
+    `,recordParams),
     db.query(`
       SELECT t.* FROM toileting_logs t
-      WHERE t.shift_id=ANY($1::text[]) AND t.deleted=FALSE
-        AND t.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
-        AND t.created_at < ((($3::date + 1)::timestamp) AT TIME ZONE 'Asia/Ho_Chi_Minh')
+      WHERE t.shift_id=ANY($1::text[]) AND t.deleted=FALSE${toiletDate}
       ORDER BY t.created_at DESC
-    `,[shiftIds,date,date])
+    `,recordParams)
   ]);
 
-  const changes=cr.rows.map(x=>({...mapCareRow(x),imageCount:Number(x.image_count||0)}));
+  const careRows=cr.rows.map(x=>({...mapCareRow(x),imageCount:Number(x.image_count||0),sourceShiftDate:x.source_shift_date,sourceShiftType:x.source_shift_type}));
+  const selectedIds=new Set(shiftIds.map(String));
+  const changes=careRows.filter(x=>selectedIds.has(String(x.shiftId)));
   const toilets=tr.rows.map(mapToiletRow);
   const sourceById=new Map(sr.rows.map(x=>[String(x.id),x]));
-  const resultShifts=shifts.map(shift=>{
+  const originalShifts=shifts.map(shift=>{
     const source=sourceById.get(String(shift.id))||{};
     const sc=changes.filter(x=>String(x.shiftId)===String(shift.id));
     const st=toilets.filter(x=>String(x.shiftId)===String(shift.id));
@@ -590,13 +596,15 @@ export async function getStaffDayDetailFast(user,{date,branchId='',staffId=''}){
       yellowCount:sc.filter(x=>x.attentionLevel==='YELLOW').length
     };
   });
+  const resultShifts=byShift?attachStaffResolutionEvents(originalShifts,careRows):originalShifts;
   const staffSet=new Set(resultShifts.flatMap(x=>(x.staff||[]).map(p=>String(p.id))));
   return {
-    date,branchId:effectiveBranch,staffId:staffFilter,
+    date,basis,branchId:effectiveBranch,staffId:staffFilter,
     summary:{
       shiftCount:resultShifts.length,
       staffCount:staffSet.size,
       changeCount:changes.length,
+      ...(byShift?{resolutionCount:resultShifts.reduce((n,s)=>n+s.resolutionEvents.length,0)}:{}),
       toiletingCount:toilets.length,
       redCount:changes.filter(x=>x.attentionLevel==='RED').length,
       yellowCount:changes.filter(x=>x.attentionLevel==='YELLOW').length,
